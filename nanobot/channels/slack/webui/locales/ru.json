@@ -31,6 +31,13 @@
       "webhookPath": {
         "label": "Путь вебхука"
       },
+      "dm_replyInThread": {
+        "label": "Автоматически создавать ветки для личных сообщений",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
       "replyInThread": {
         "label": "Ответы в ветках",
         "choices": {

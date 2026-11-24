@@ -96,12 +96,14 @@ def test_feishu_config_defaults_and_aliases() -> None:
 
 
 @pytest.mark.asyncio
-async def test_pairing_failed_delivery_retries_plain_text_without_approving():
+@pytest.mark.parametrize("dm_reply_in_thread", [False, True])
+async def test_pairing_failed_delivery_retries_plain_text_without_approving(dm_reply_in_thread):
     from nanobot.pairing import store
 
     for channel_name in ("feishu", "feishu.assistant-test"):
         channel = _make_feishu_channel()
         channel.name = channel_name
+        channel.config.dm_reply_in_thread = dm_reply_in_thread
         channel.config.allow_from = []
         with patch.object(channel, "_send_message_sync", return_value=None) as send:
             await channel._on_message(_make_feishu_event(message_id=f"om_first_{channel_name}"))

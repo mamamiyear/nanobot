@@ -56,6 +56,13 @@
       "toolHintPrefix": {
         "label": "Префикс подсказки"
       },
+      "dmReplyInThread": {
+        "label": "Автоматически создавать ветки для личных сообщений",
+        "choices": {
+          "true": "Вкл.",
+          "false": "Выкл."
+        }
+      },
       "replyToMessage": {
         "label": "Отвечать на сообщение",
         "choices": {

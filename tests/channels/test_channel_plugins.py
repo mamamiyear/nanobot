@@ -801,23 +801,25 @@ def test_plugin_setup_contract_drives_feature_payload_and_isolates_errors(
         assert features["setupplugin"]["configured"] is True
 
 
+def _save_channel_values(path, channel, values, instance_id="default"):
+    from nanobot.channels.registry import load_channel_plugin
+    from nanobot.webui.settings_services import WebUISettingsServices
+    from nanobot.webui.settings_system import save_channel_config_values
+
+    return WebUISettingsServices.create(path).config.update(
+        lambda config: save_channel_config_values(
+            config, channel, values, instance_id, load_channel_plugin=load_channel_plugin,
+        )
+    )
+
+
 def test_plugin_setup_save_validation_and_duplicate_feishu_rejection(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ):
-    from nanobot.channels.registry import load_channel_plugin
     from nanobot.channels.validation import validate_channel_config
     from nanobot.config import loader
     from nanobot.webui.settings_api import WebUISettingsError
-    from nanobot.webui.settings_services import WebUISettingsServices
-    from nanobot.webui.settings_system import save_channel_config_values
-
-    def save_values(path, channel, values):
-        return WebUISettingsServices.create(path).config.update(
-            lambda config: save_channel_config_values(
-                config, channel, values, load_channel_plugin=load_channel_plugin,
-            )
-        )
 
     # Setup contract drives WebUI settings save and custom plugin validator.
     with monkeypatch.context() as mp:
@@ -827,7 +829,7 @@ def test_plugin_setup_save_validation_and_duplicate_feishu_rejection(
         save_config(Config(), config_path)
         mp.setattr(loader, "_current_config_path", config_path)
         _stub_channel_registry(mp, _channel_plugin(_SetupPlugin, setup=_SETUP_PLUGIN_SPEC))
-        saved = save_values(
+        saved = _save_channel_values(
             config_path, "setupplugin",
             {
                 "channels.setupplugin.token": "plugin-secret",
@@ -914,12 +916,64 @@ def test_plugin_setup_save_validation_and_duplicate_feishu_rejection(
             WebUISettingsError,
             match="duplicate Feishu instance id 'default'",
         ) as error:
-            save_values(
+            _save_channel_values(
                 config_path, "feishu",
                 {"channels.feishu.appId": "updated"},
             )
         assert error.value.status == 400
         assert config_path.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("legacy_feishu", [False, True])
+def test_webui_dm_thread_settings_reach_the_correct_channel_runtime(monkeypatch, tmp_path, legacy_feishu):
+    from nanobot.config import loader
+    from nanobot.optional_features import optional_features_payload
+
+    _stub_channel_packages(monkeypatch, "slack", "feishu")
+    default = {"id": "default", "enabled": True, "appId": "cli_default", "appSecret": "test"}
+    feishu = default if legacy_feishu else {"instances": [
+        {**default, "dmReplyInThread": True},
+        {"id": "product", "enabled": True, "appId": "cli_product", "appSecret": "test"},
+    ]}
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps({"channels": {
+        "slack": {
+            "enabled": True, "appToken": "test-app", "botToken": "test-bot",
+            "dm": {"policy": "allowlist", "allowFrom": ["U_KEEP"]},
+        },
+        "feishu": feishu,
+    }}), encoding="utf-8")
+    monkeypatch.setattr(loader, "_current_config_path", config_path)
+    target_id = "default" if legacy_feishu else "product"
+    target_name = "feishu" if legacy_feishu else "feishu.product"
+
+    initial = ChannelManager(loader.load_config(config_path), MessageBus())
+    assert initial.channels["slack"].config.dm.reply_in_thread is False
+    assert initial.channels[target_name].config.dm_reply_in_thread is False
+    for enabled in (True, False):
+        value = str(enabled).lower()
+        _save_channel_values(config_path, "slack", {"channels.slack.dm.replyInThread": value})
+        _save_channel_values(
+            config_path, "feishu", {"channels.feishu.dmReplyInThread": value}, instance_id=target_id,
+        )
+        config = loader.load_config(config_path)
+        manager = ChannelManager(config, MessageBus())
+        assert manager.channels["slack"].config.dm.reply_in_thread is enabled
+        assert json.loads(config_path.read_text())["channels"]["slack"]["dm"] == {
+            "policy": "allowlist", "allowFrom": ["U_KEEP"], "replyInThread": enabled,
+        }
+        assert manager.channels[target_name].config.dm_reply_in_thread is enabled
+        if not legacy_feishu:
+            assert manager.channels["feishu"].config.dm_reply_in_thread is True
+        payload = optional_features_payload(config=config)
+        features = {feature["name"]: feature for feature in payload["features"]}
+        assert features["slack"]["config_values"]["channels.slack.dm.replyInThread"] == value
+        instance = next(item for item in features["feishu"]["instances"] if item["id"] == target_id)
+        assert instance["config_values"]["channels.feishu.dmReplyInThread"] == value
+        for name, field_name in (("slack", "dm.replyInThread"), ("feishu", "dmReplyInThread")):
+            field = next(item for item in features[name]["setup"]["fields"] if item["field"] == field_name)
+            assert field["kind"] == "bool"
+            assert field["default_value"] == "false"
 
 
 @pytest.mark.asyncio

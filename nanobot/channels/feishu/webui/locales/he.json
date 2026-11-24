@@ -56,6 +56,13 @@
       "toolHintPrefix": {
         "label": "קידומת לעדכונים על הפעלת כלים"
       },
+      "dmReplyInThread": {
+        "label": "שרשור אוטומטי בהודעות ישירות",
+        "choices": {
+          "true": "פעיל",
+          "false": "כבוי"
+        }
+      },
       "replyToMessage": {
         "label": "מענה להודעה",
         "choices": {

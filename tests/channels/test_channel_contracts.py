@@ -20,6 +20,7 @@ from nanobot.channels.contracts import (
     channel_feature_instances,
     channel_instance_config,
     channel_instance_specs,
+    channel_refresh_config,
     channel_runtime_name,
     channel_set_config_enabled,
     channel_update_instance_config,
@@ -261,6 +262,7 @@ def test_channel_instance_contract_round_trip_and_validation() -> None:
     assert channel_instance_specs(_SINGLE_PLUGIN, owned_section) == [
         ChannelInstanceSpec("default", owned_section)
     ]
+    assert channel_refresh_config(_SINGLE_PLUGIN, owned_section) == {**owned_section, "token": ""}
 
     # 4. Duplicate instance ids and duplicate runtime names are rejected.
     invalid_cases = [
