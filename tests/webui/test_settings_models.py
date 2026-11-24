@@ -211,12 +211,16 @@ def test_model_domain_settings_context_window_reasoning_order_and_api() -> None:
         return next(row for row in pl["model_presets"] if row["name"] == name)
 
     assert saved_row()["reasoning_effort"] is None
-    assert saved_row()["reasoning_effort_values"] == ["", "none", "low", "high", "max"]
+    assert saved_row()["reasoning_effort_values"] == ["none", "low", "medium", "high"]
     for effort in ("none", "provider-native-mode", ""):
         assert update_model_configuration(reason_cfg, {
             "name": [name], "reasoning_effort": [effort],
         }, oauth_status=_oauth_status)
         assert saved_row()["reasoning_effort"] == (effort or None)
+        expected = ["none", "low", "medium", "high"]
+        if effort and effort not in expected:
+            expected.append(effort)
+        assert saved_row()["reasoning_effort_values"] == expected
 
     unknown = create_model_configuration(reason_cfg, {
         "name": ["Future"], "provider": ["deepseek"], "model": ["deepseek-unlisted"],
@@ -225,7 +229,7 @@ def test_model_domain_settings_context_window_reasoning_order_and_api() -> None:
     row = next(row for row in model_settings_payload(reason_cfg, oauth_status=_oauth_status)["model_presets"]
                if row["name"] == unknown)
     assert row["reasoning_effort"] == "future-effort"
-    assert row["reasoning_effort_values"] == ["", "low", "medium", "high"]
+    assert row["reasoning_effort_values"] == ["none", "low", "medium", "high", "future-effort"]
 
     # Model call order accepts JSON request and legacy alias, and rejects malformed inputs.
     order_cfg = Config.model_validate({
@@ -325,8 +329,7 @@ def test_provider_model_catalog_normalization_enrichment_oauth_and_errors(
         "max_output_tokens": 131_072,
         "input_modalities": ["text", "image", "future-signal"],
         "output_modalities": ["text"],
-        "reasoning_efforts": ["none", "low", "high", "max", "adaptive"],
-        "default_reasoning_effort": "adaptive",
+        "reasoning_efforts": ["none", "low", "medium", "high"],
     }]
     assert config.model_dump() == before
 
@@ -350,16 +353,17 @@ def test_provider_model_catalog_normalization_enrichment_oauth_and_errors(
         assert row["max_output_tokens"] == metadata.max_output_tokens
         assert row["input_modalities"] == list(metadata.input_modalities)
         assert row["output_modalities"] == list(metadata.output_modalities)
-        assert row["reasoning_efforts"] == list(metadata.reasoning_efforts)
-        assert row["default_reasoning_effort"] == metadata.default_reasoning_effort
+        assert row["reasoning_efforts"] == ["none", "low", "medium", "high"]
     assert enriched["models"][-1] == {
         "id": "deepseek-unlisted", "label": None, "owned_by": None, "context_window": None,
+        "reasoning_efforts": ["none", "low", "medium", "high"],
     }
     custom = provider_models_payload(
         enrich_cfg, {"provider": ["tenant"]}, http_get=_catalog_http_get([{"id": known_ids[0]}]),
     )
     assert custom["models"] == [{
         "id": known_ids[0], "label": None, "owned_by": None, "context_window": None,
+        "reasoning_efforts": ["none", "low", "medium", "high"],
     }]
 
     # Discards malformed optional fields while keeping model rows.
@@ -385,12 +389,14 @@ def test_provider_model_catalog_normalization_enrichment_oauth_and_errors(
     assert malformed["status"] == "available"
     assert malformed["model_count"] == 3
     assert malformed["models"] == [
-        {"id": "invalid-types", "label": None, "owned_by": None, "context_window": None},
+        {"id": "invalid-types", "label": None, "owned_by": None, "context_window": None,
+         "reasoning_efforts": ["none", "low", "medium", "high"]},
         {
             "id": "future-model", "label": None, "owned_by": None, "context_window": None,
-            "input_modalities": [], "reasoning_efforts": ["none", "adaptive"],
+            "input_modalities": [], "reasoning_efforts": ["none", "low", "medium", "high"],
         },
-        {"id": "legacy-context", "label": None, "owned_by": None, "context_window": 8192},
+        {"id": "legacy-context", "label": None, "owned_by": None, "context_window": 8192,
+         "reasoning_efforts": ["none", "low", "medium", "high"]},
     ]
 
     # Combines valid online fields with known builtin fallback.
@@ -403,7 +409,7 @@ def test_provider_model_catalog_normalization_enrichment_oauth_and_errors(
     assert combined["models"] == [{
         "id": "deepseek-flash", "label": None, "owned_by": None, "context_window": 1_000_000,
         "max_output_tokens": 393_216, "input_modalities": [], "output_modalities": ["text"],
-        "reasoning_efforts": ["none", "adaptive"],
+        "reasoning_efforts": ["none", "low", "medium", "high"],
     }]
 
     # Reports auth_error for 401 and 403 instead of not_configured.

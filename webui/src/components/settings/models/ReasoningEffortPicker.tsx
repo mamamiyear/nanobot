@@ -15,9 +15,11 @@ import type { SettingsPayload } from "@/lib/types";
 const NO_PROVIDER = {};
 const DEFAULT_VALUE = ":default";
 
-export function ReasoningEffortPicker({ token, provider, model, savedValues, value, onChange, onSelect }: {
+export function ReasoningEffortPicker({ token, provider, providerName, preset, model, savedValues, value, onChange, onSelect }: {
   token: string;
   provider: SettingsPayload["providers"][number] | undefined;
+  providerName?: string;
+  preset?: string;
   model: string;
   savedValues?: string[];
   value: string;
@@ -30,11 +32,14 @@ export function ReasoningEffortPicker({ token, provider, model, savedValues, val
   const input = useRef<HTMLInputElement>(null);
   const typing = useRef(false);
   const restoreFocus = useRef(false);
+  const name = providerName ?? provider?.name ?? "";
   const { payload } = useProviderModelCatalog({
     revision: provider ?? NO_PROVIDER,
     token,
-    provider: provider?.name ?? "",
-    enabled: open && !!model && !!provider?.configured && provider.model_catalog !== "unsupported",
+    provider: name,
+    model,
+    preset,
+    enabled: open && !!model && !!name,
   });
   const values = [DEFAULT_VALUE, ...reasoningEffortValues(payload, model, savedValues)];
   const close = () => { restoreFocus.current = true; setOpen(false); };

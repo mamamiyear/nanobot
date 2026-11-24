@@ -512,6 +512,25 @@ describe("ThreadShell", () => {
     );
   });
 
+  it.each(["none", null])("applies a /cre receipt (%s) before sending and preserves the local fast-mode choice", async (expected) => {
+    localStorage.clear();
+    const client = makeClient();
+    const chatId = "reasoning-command";
+    render(wrap(client, <ThreadShell session={session(chatId)} title="Options" onToggleSidebar={() => {}}
+      settingsSnapshot={optionsSettings()} />, null, "tok", ["webui.model-options.v1"]));
+    await changeOptions();
+    act(() => client._emitChat(chatId, {
+      event: "message", chat_id: chatId, text: "Reasoning effort changed.", side_channel: true,
+      reasoning_effort: expected,
+    }));
+    fireEvent.change(screen.getByLabelText("Message input"), { target: { value: "use command choice" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(client.sendMessage).toHaveBeenCalledWith(chatId, "use command choice", undefined,
+      expect.objectContaining({ modelOptions: { reasoning_effort: expected, codex_fast_mode: false } })));
+    const preference = JSON.parse(localStorage.getItem(`nanobot.model-options.v1.${JSON.stringify([client.preferenceScope, session(chatId).key])}`)!);
+    expect(preference.options).toEqual({ reasoning_effort: expected, codex_fast_mode: false });
+  });
+
   it("manages model option choices locally, migrates landing selections, and applies current options to queued prompts", async () => {
     {
       localStorage.clear();

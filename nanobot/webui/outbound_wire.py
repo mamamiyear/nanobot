@@ -139,6 +139,7 @@ class MessageWirePayload(_ChatWirePayload):
     text: str
     side_channel: NotRequired[Literal[True]]
     command_result: NotRequired[dict[str, object]]
+    reasoning_effort: NotRequired[str | None]
     render_as: NotRequired[Literal["text"]]
     media: NotRequired[list[str]]
     media_urls: NotRequired[list[dict[str, str]]]

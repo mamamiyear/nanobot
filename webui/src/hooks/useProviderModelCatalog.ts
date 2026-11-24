@@ -2,15 +2,17 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 import { getProviderModelCatalog, isCatalogAvailable } from "@/lib/provider-model-catalog";
 
-export function useProviderModelCatalog({ revision, token, provider, enabled }: {
+export function useProviderModelCatalog({ revision, token, provider, model, preset, enabled }: {
   revision: object;
   token: string;
   provider: string;
+  model?: string;
+  preset?: string;
   enabled: boolean;
 }) {
   const catalog = useMemo(
-    () => getProviderModelCatalog(revision, token, provider),
-    [revision, token, provider],
+    () => getProviderModelCatalog(revision, token, provider, model, preset),
+    [revision, token, provider, model, preset],
   );
   const snapshot = useSyncExternalStore(catalog.subscribe, catalog.getSnapshot, catalog.getSnapshot);
 

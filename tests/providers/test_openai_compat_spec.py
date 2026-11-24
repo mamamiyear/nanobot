@@ -1605,6 +1605,7 @@ def test_zhipu_and_dashscope_qwen_thinking_controls() -> None:
 
 
 def test_minimax_thinking_and_model_metadata() -> None:
+    from nanobot.config.schema import Config, ModelPresetConfig
     from nanobot.webui.settings_models import reasoning_effort_values_for
 
     kw_med = _build_kwargs_for("minimax", "MiniMax-M2.7", reasoning_effort="medium")
@@ -1619,7 +1620,8 @@ def test_minimax_thinking_and_model_metadata() -> None:
             assert kw["extra_body"] == {"reasoning_split": True}, ctx
 
     for model in ("MiniMax-M2.7", "MiniMax-M3"):
-        assert reasoning_effort_values_for("minimax", model) == ["", "low", "medium", "high"], f"model={model}"
+        preset = ModelPresetConfig(provider="minimax", model=model)
+        assert reasoning_effort_values_for(Config(), preset) == ["none", "low", "medium", "high"], f"model={model}"
 
     minimax_spec = find_by_name("minimax")
     for model in ("MiniMax-M3.1-Flash", "MiniMax-M4"):

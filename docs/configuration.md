@@ -755,7 +755,7 @@ Then run:
 nanobot agent -m "Hello!"
 ```
 
-The WebUI model selector loads the models available to the signed-in account from Codex's online catalog. Context-window and reasoning-effort metadata come from that response; if discovery is unavailable, nanobot keeps a small built-in fallback instead of emptying the selector.
+The WebUI model selector loads the models available to the signed-in account from Codex's online catalog. The catalog provides context windows, speed tiers, and supported request modes. If discovery is unavailable, nanobot uses a small built-in catalog. Configure the [reasoning effort choices](#reasoning-effort-choices) shown in the menu separately.
 
 In **Settings → Models**, open a Codex preset and select the single lightning button for Fast or the double lightning button for Ultrafast where supported. Select the active button again to turn the speed boost off. The control shows the provider's current speed if the preset does not specify one. The config field is `modelPresets.<name>.codexFastMode` (`true`, `false`, or `"ultrafast"`); omit the field to use the provider default below. A topic's explicit speed choice overrides its preset.
 
@@ -1432,11 +1432,50 @@ Older configs may still contain a `label` inside a preset. It is accepted when l
 | `contextWindowTokens` | Context window size used by prompt building and consolidation decisions. |
 | `temperature` | Sampling temperature. |
 | `reasoningEffort` | Optional reasoning/thinking setting. Provider support varies. |
+| `reasoningEfforts` | Optional candidate list for WebUI reasoning controls, or `"auto"` for DeepSeek/OpenRouter discovery. See [Reasoning effort choices](#reasoning-effort-choices). |
 | `api` | Optional supported APIs and preferred API for this model at the configured endpoint. |
 
 `default` is reserved and always means the implicit preset built from direct `agents.defaults.*` fields; do not define `modelPresets.default`. Use `/model default` to switch back to those direct fields in an existing config.
 
 Set `agents.defaults.modelPreset` to choose the preset followed by sessions that have no saved model selection. When `modelPreset` is `null` or omitted, such sessions follow the implicit `default` preset from direct `agents.defaults.*` fields. `/model <preset>` saves an override in the current session, so its future turns keep that preset across process restarts while other sessions remain unchanged. The command does not write the selection back to `config.json`.
+
+### Reasoning effort choices
+
+When a direct OpenAI preset enables persistent reasoning through `extraBody.reasoning.experimental.persistent`, leave the effort unset. Session controls omit the effort menu and `/cre default` clears any previous override.
+
+`reasoningEfforts` controls the candidate list shown by WebUI. Set it in `providers.<name>` to define a connection's choices, or in `modelPresets.<name>` to override them for one preset. Omitted fields, `null`, and `[]` inherit the next level: preset → provider → the global list `["none", "low", "medium", "high"]`. The implicit `default` preset inherits its provider's list. Lists are configured in the file; WebUI continues to edit the selected default and session values.
+
+```json
+{
+  "providers": {
+    "openai": { "reasoningEfforts": ["none", "low", "medium", "high", "xhigh"] },
+    "openaiCodex": { "reasoningEfforts": ["low", "medium", "high", "xhigh"] },
+    "deepseek": { "apiKey": "${DEEPSEEK_API_KEY}" }
+  },
+  "modelPresets": {
+    "deepseek-auto": {
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "reasoningEfforts": "auto",
+      "reasoningEffort": "high"
+    },
+    "manual": {
+      "provider": "openai",
+      "model": "your-model-id",
+      "reasoningEfforts": ["none", "low", "high"],
+      "reasoningEffort": null
+    }
+  }
+}
+```
+
+Manual lists retain their order, trim surrounding whitespace, and remove duplicates. Entries must be non-empty strings; extended values such as `max` or `ultra` are allowed. `null` means inheritance, whereas `["none"]` offers only the off choice unless a different default is configured. A bare `"none"` is not a list. A non-empty configured `reasoningEffort` missing from the resolved candidates is appended once, including after auto discovery; this does not rewrite the configured list. Candidate lists do not validate or replace an existing default or session choice. `reasoningEffort: null` still leaves the default to the provider; `reasoningEffort: "none"` selects off using the adapter's existing compatibility behavior, which may map or omit the value for models that cannot disable thinking.
+
+Only presets accept `reasoningEfforts: "auto"`. DeepSeek discovers `effort.supported_levels` from its configured `/models` endpoint, preserves the returned order, and prepends `none`. OpenRouter reads `reasoning.supported_efforts`, reverses its highest-first ordering, and respects `mandatory`. An OpenRouter `null` enumeration uses the provider/global choices without hardcoding the gateway's full vocabulary. In auto mode, known mandatory reasoning removes `none` before appending any missing configured default; if no candidates remain, custom input remains available. Other providers, including OpenAI and Codex, inherit their configured provider/global lists when a preset uses `auto`.
+
+Discovery runs when a reasoning control opens or `/lre` is used, using the configured connection, headers/query, and proxy. Settings reads and saves only consult cached data. Successful capabilities are cached in memory for five minutes. A failed request, missing model, or unusable enumeration falls back to a successful result no older than 24 hours, then the current provider/global list. Failures have a 30-second retry delay; explicit refresh bypasses that delay. Restarting the gateway clears this cache. Discovery never replaces `auto` in the config or changes `reasoningEffort` to the remote default.
+
+The existing `/api/settings/provider-models` read endpoint accepts optional `model` and `preset` query parameters. With `model`, it returns one row containing the resolved `reasoning_efforts`; `preset` supplies the saved list configuration while the query's provider/model identify the current draft. Without `model`, it remains a provider catalog. Settings and session controls use this context so presets sharing a model can have different lists. Session overrides still use `model_options.reasoning_effort` and session storage; selecting a session value does not write `config.json`.
 
 ### Custom connection APIs
 

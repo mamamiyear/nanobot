@@ -248,8 +248,6 @@ _MINIMAX_MODELS = tuple(
 )
 MINIMAX_EFFORT_MODELS = frozenset(model.id.lower() for model in _MINIMAX_MODELS)
 
-_DEEPSEEK_REASONING_EFFORTS = ("none", "low", "high", "max")
-
 _openai_gateway = partial(
     ProviderSpec, is_gateway=True, is_inference_platform=True, request_apis=("chat_completions", "responses"),
 )
@@ -654,8 +652,6 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
                 max_output_tokens=393_216,
                 input_modalities=("text", "image"),
                 output_modalities=("text",),
-                reasoning_efforts=_DEEPSEEK_REASONING_EFFORTS,
-                default_reasoning_effort="high",
             ),
             ProviderModelSpec(
                 id="deepseek-v4-pro",
@@ -663,8 +659,6 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
                 max_output_tokens=393_216,
                 input_modalities=("text",),
                 output_modalities=("text",),
-                reasoning_efforts=_DEEPSEEK_REASONING_EFFORTS,
-                default_reasoning_effort="high",
             ),
         ),
         responses=ResponsesCapabilities(

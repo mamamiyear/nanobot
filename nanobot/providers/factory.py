@@ -12,6 +12,7 @@ from nanobot.config.schema import (
 )
 from nanobot.providers.base import GenerationSettings, LLMProvider
 from nanobot.providers.fallback_provider import FallbackProvider
+from nanobot.providers.reasoning_efforts import ReasoningEffortChoices, reasoning_effort_choices
 from nanobot.providers.registry import ProviderSpec, find_by_name
 from nanobot.providers.request_overrides import apply_request_overrides
 from nanobot.providers.routing import resolve_automatic_model_api as resolve_automatic_model_api
@@ -27,6 +28,7 @@ class ProviderSnapshot:
     signature: tuple[object, ...]
     generation: GenerationSettings | None = None
     model_preset: str | None = None
+    reasoning_efforts: ReasoningEffortChoices = ReasoningEffortChoices()
 
 
 def _resolve_model_preset(
@@ -205,8 +207,9 @@ def build_unconfigured_provider_snapshot(config: Config, setup_error: str) -> Pr
         provider=provider,
         model=preset.model,
         context_window_tokens=preset.context_window_tokens,
-        signature=("unconfigured", setup_error, preset.model),
+        signature=("unconfigured", setup_error, *_preset_provider_signature(config, preset)),
         generation=provider.generation,
+        reasoning_efforts=reasoning_effort_choices(config, preset),
     )
 
 
@@ -238,6 +241,8 @@ def _preset_provider_signature(
         preset.api.model_dump_json() if preset.api is not None else None,
         config.network.resolve_proxy(provider_config.use_proxy) if provider_config else None,
         provider_config.thinking_style if provider_config else None,
+        preset.reasoning_efforts,
+        provider_config.reasoning_efforts if provider_config else None,
     )
 
 
@@ -283,6 +288,7 @@ def build_provider_snapshot(
         signature=provider_signature(config, preset=resolved),
         generation=resolved.to_generation_settings(),
         model_preset=selected_preset,
+        reasoning_efforts=reasoning_effort_choices(config, resolved),
     )
 
 

@@ -24,7 +24,7 @@ function props() {
   settings.model_presets[0].model_options = {
     reasoning_effort: { default: "low", values: ["low", "high"] }, codex_fast_mode: { default: true },
   };
-  return { sessionKey: "websocket:a" as string | null, preset: "primary", settings, open: false, disabled: false,
+  return { sessionKey: "websocket:a" as string | null, chatId: "a" as string | null, preset: "primary", settings, open: false, disabled: false,
     storedValue: undefined as SessionModelOptions | undefined };
 }
 function wrapper(connection = { client: new NanobotClient({ url: "ws://host-a/ws?token=old", reconnect: false }), token: "old" }, enabled = true) {
@@ -58,9 +58,11 @@ it("loads Codex capabilities only when the controls open", async () => {
   preset.model = "catalog-only-model";
   const view = renderHook(useSessionModelOptions, { wrapper: wrapper(), initialProps: { ...initial, open: false } });
   expect(api.fetchProviderModels).not.toHaveBeenCalled();
-  vi.mocked(api.fetchProviderModels).mockResolvedValue({ ...payload, provider: provider.name, models: [
-    { id: `openai-codex/${preset.model}`, reasoning_efforts: ["deep"], supports_ultrafast: true },
-  ] });
+  vi.mocked(api.fetchProviderModels).mockImplementation(async (_token, _name, _base, query) => ({
+    ...payload, provider: provider.name, models: query?.preset
+      ? [{ id: preset.model, reasoning_efforts: ["deep"] }]
+      : [{ id: `openai-codex/${preset.model}`, reasoning_efforts: ["low"], supports_ultrafast: true }],
+  }));
   view.rerender({ ...initial, open: true });
   await waitFor(() => expect(view.result.current.data?.efforts).toEqual(["deep"]));
   expect(view.result.current.data?.capability.codex_fast_mode?.ultrafast_supported).toBe(true);

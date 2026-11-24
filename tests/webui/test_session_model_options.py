@@ -212,9 +212,13 @@ async def test_admission_validation_draft_persistence_and_settings_projection(ga
     assert provider.generation.reasoning_effort == "high"
 
     # Settings payload describes codex_fast_mode defaults and reasoning_effort values per preset
+    fixed = ["low", "medium", "high", "xhigh", "max"]
     settings_config = Config.model_validate({
         "agents": {"defaults": {"model": "gpt-5.6-sol", "provider": "openai_codex"}},
-        "providers": {"openai_codex": {"extra_body": {"service_tier": "priority"}}},
+        "providers": {
+            "openai": {"reasoningEfforts": fixed},
+            "openai_codex": {"extra_body": {"service_tier": "priority"}},
+        },
         "model_presets": {
             "standard": {"model": "gpt-5.6-sol", "provider": "openai_codex", "extra_body": {"service_tier": "auto"}},
             "other": {"model": "gpt-6.3-astra", "provider": "openai"},
@@ -222,7 +226,10 @@ async def test_admission_validation_draft_persistence_and_settings_projection(ga
                 "model": "gpt-6.3-astra", "provider": "openai",
                 "extra_body": {"reasoning": {"experimental": {"persistent": {"deadline": "24h"}}}},
             },
-            "astra": {"model": "openai-codex/gpt-6.3-astra", "provider": "openai_codex"},
+            "astra": {
+                "model": "openai-codex/gpt-6.3-astra", "provider": "openai_codex",
+                "reasoningEfforts": [*fixed, "ultra", "persistent"],
+            },
         },
     })
     payload = model_settings_payload(settings_config, oauth_status=lambda _: {
@@ -231,13 +238,12 @@ async def test_admission_validation_draft_persistence_and_settings_projection(ga
     presets = {row["name"]: row["model_options"] for row in payload["model_presets"]}
     assert presets["default"]["codex_fast_mode"] == {"default": True}
     assert presets["standard"]["codex_fast_mode"] == {"default": False}
-    fixed = ["low", "medium", "high", "xhigh", "max"]
     assert presets["other"]["reasoning_effort"]["values"] == fixed
     assert presets["persistent"]["reasoning_effort"]["values"] == []
     assert presets["astra"]["reasoning_effort"]["values"] == [*fixed, "ultra", "persistent"]
     assert presets["astra"]["codex_fast_mode"] == {"default": True}
     assert "codex_fast_mode" not in presets["other"]
-    assert presets["default"]["reasoning_effort"]["values"]
+    assert presets["default"]["reasoning_effort"]["values"] == ["none", "low", "medium", "high"]
 
 
 async def test_selection_inheritance_isolation_capture_and_commands(gateway):
@@ -332,6 +338,34 @@ async def test_preset_switch_ordering_reload_and_fallback(gateway, tmp_path):
     await gateway.run(gateway.loop(wrapped), chat_id="fallback", model_options=fb_options.to_dict())
     assert primary.calls == [("max", fb_options)]
     assert fallback.calls == [("low", ModelOptions())]
+
+
+@pytest.mark.parametrize("level,override,effective", [("none", "none", "none"), ("default", None, "high")])
+async def test_reasoning_command_updates_the_next_request_without_rewriting_config(gateway, level, override, effective):
+    before = gateway.path.read_bytes()
+    provider = RecordingProvider()
+    loop = gateway.loop(provider)
+    await gateway.run(loop, model_options=ModelOptions("low", True).to_dict())
+    connection = gateway.connection()
+    gateway.channel.webui_attach(connection, "chat")
+    try:
+        await gateway.run(loop, connection=connection, content=f"/cre {level}")
+        while gateway.bus.outbound_size:
+            await gateway.channel.send(await gateway.bus.consume_outbound())
+        async with asyncio.timeout(3):
+            while gateway.channel.has_pending_delivery:
+                await asyncio.sleep(0)
+        receipt = next(event for event in gateway.events(connection) if "reasoning_effort" in event)
+        assert receipt["event"] == "message"
+        assert receipt["side_channel"] is True
+        assert receipt["reasoning_effort"] == override
+        await gateway.run(loop)
+    finally:
+        await gateway.channel._cleanup_connection(connection)
+    assert provider.calls == [("low", ModelOptions("low", True)), (effective, ModelOptions(override, True))]
+    attached = await WebUISessionProjection(gateway.sessions).attach_fields("websocket:chat")
+    assert attached["model_options"] == ModelOptions(override, True).to_dict()
+    assert gateway.path.read_bytes() == before
 
 
 async def test_temporary_choices_stay_with_owner_and_do_not_recreate_discarded_chat(gateway):

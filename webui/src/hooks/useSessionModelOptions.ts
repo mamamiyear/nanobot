@@ -29,9 +29,10 @@ function storePreference(key: string, value: Preference | null) {
   } catch { /* Browser preferences must not block sending. */ }
 }
 
-/** Browser-only choices; the ordinary send is the only gateway persistence boundary. */
-export function useSessionModelOptions({ sessionKey, preset, settings, open, disabled, storedValue }: {
+/** Browser choices sent with ordinary messages and synchronized with command receipts. */
+export function useSessionModelOptions({ sessionKey, chatId, preset, settings, open, disabled, storedValue }: {
   sessionKey: string | null;
+  chatId: string | null;
   preset: string;
   settings: SettingsPayload | null;
   open: boolean;
@@ -79,27 +80,42 @@ export function useSessionModelOptions({ sessionKey, preset, settings, open, dis
   const savedEfforts = capability?.reasoning_effort.values;
   const speed = capability?.codex_fast_mode;
   const allowsEffortOverride = savedEfforts === undefined || savedEfforts.length > 0;
-  const canLoadCatalog = enabled && !!capability && !!model && !!provider?.configured
-    && (allowsEffortOverride || Boolean(speed)) && provider.model_catalog !== "unsupported";
+  const canLoadCatalog = enabled && !!capability && !!model && !!providerName && allowsEffortOverride;
+  // Speed tiers come from the provider catalog, independent of the preset's effort choices.
+  const { payload: speedCatalog } = useProviderModelCatalog({
+    revision: provider ?? NO_PROVIDER, token, provider: providerName ?? "",
+    enabled: enabled && open && !!speed && !!model && !!provider?.configured
+      && providerName === "openai_codex" && provider.model_catalog !== "unsupported",
+  });
   const { payload, loading, failed } = useProviderModelCatalog({
-    revision: provider ?? NO_PROVIDER, token, provider: provider?.name ?? "",
+    revision: provider ?? NO_PROVIDER, token, provider: providerName ?? "", model, preset,
     enabled: canLoadCatalog && open,
   });
   const currentCapability = useMemo(
-    () => speed && payload?.provider === "openai_codex"
-      ? { ...capability, codex_fast_mode: { ...speed, ultrafast_supported: codexUltrafastSupported(payload, model, speed.ultrafast_supported) } }
+    () => speed && speedCatalog?.provider === "openai_codex"
+      ? { ...capability, codex_fast_mode: { ...speed, ultrafast_supported: codexUltrafastSupported(speedCatalog, model, speed.ultrafast_supported) } }
       : capability,
-    [capability, model, payload, speed],
+    [capability, model, speedCatalog, speed],
   );
   const efforts = useMemo(
     () => allowsEffortOverride ? reasoningEffortValues(payload, model, savedEfforts) : [],
     [allowsEffortOverride, model, payload, savedEfforts],
   );
   // The popover renders its contents before it starts the lazy catalog request.
-  const effortsPending = canLoadCatalog && allowsEffortOverride && (loading || (!payload && !failed));
+  const effortsPending = canLoadCatalog && (loading || (!payload && !failed));
   const select = useCallback((options: SessionModelOptions) => {
     if (enabled) remember(key, { preset, options });
   }, [enabled, key, preset, remember]);
+  useEffect(() => {
+    if (!enabled || !chatId) return;
+    return client.onChat(chatId, (event) => {
+      if (event.event !== "message") return;
+      const effort = event.reasoning_effort;
+      if (effort !== null && typeof effort !== "string") return;
+      select({ ...value, reasoning_effort: effort });
+      flush();
+    });
+  }, [chatId, client, enabled, flush, select, value]);
   const reset = useCallback((nextPreset: string) => {
     if (enabled) remember(key, { preset: nextPreset, options: INHERIT });
   }, [enabled, key, remember]);

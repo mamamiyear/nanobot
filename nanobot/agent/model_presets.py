@@ -7,6 +7,7 @@ from pathlib import Path
 from nanobot.config.schema import Config, ModelPresetConfig
 from nanobot.providers.base import LLMProvider
 from nanobot.providers.factory import ProviderSnapshot, build_provider_snapshot
+from nanobot.providers.reasoning_efforts import ReasoningEffortChoices
 
 PresetSnapshotLoader = Callable[[str], ProviderSnapshot]
 PresetCatalogLoader = Callable[[], Mapping[str, ModelPresetConfig]]
@@ -64,6 +65,7 @@ def build_static_preset_snapshot(
         signature=("model_preset", name, preset.model_dump_json()),
         generation=preset.to_generation_settings(),
         model_preset=name,
+        reasoning_efforts=ReasoningEffortChoices.for_preset(preset),
     )
 
 

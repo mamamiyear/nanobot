@@ -40,8 +40,12 @@ from nanobot.providers.oauth_model_catalog import (
     get_oauth_model_catalog,
     invalidate_oauth_model_catalog,
 )
+from nanobot.providers.reasoning_efforts import (
+    EffortResult,
+    configured_efforts,
+    reasoning_effort_choices,
+)
 from nanobot.providers.registry import (
-    KIMI_K3_MODELS,
     PROVIDERS,
     ProviderModelSpec,
     ProviderSpec,
@@ -543,14 +547,9 @@ def _model_metadata_payload(
     metadata: ProviderModelSpec | None,
 ) -> ProviderModelMetadataPayload:
     row_mapping = cast(dict[str, object], row) if isinstance(row, dict) else {}
-    effort = row_mapping.get("effort")
-    effort_mapping = cast(dict[str, object], effort) if isinstance(effort, dict) else {}
     max_output_tokens = _model_positive_int(row_mapping.get("max_output_tokens"))
     input_modalities = _model_string_values(row_mapping.get("input_modalities"))
     output_modalities = _model_string_values(row_mapping.get("output_modalities"))
-    reasoning_efforts = _model_string_values(effort_mapping.get("supported_levels"))
-    raw_default = effort_mapping.get("default_level")
-    default_effort = raw_default.strip() if isinstance(raw_default, str) else None
 
     if metadata is not None:
         if max_output_tokens is None:
@@ -559,17 +558,6 @@ def _model_metadata_payload(
             input_modalities = list(metadata.input_modalities)
         if output_modalities is None and metadata.output_modalities:
             output_modalities = list(metadata.output_modalities)
-        if reasoning_efforts is None and metadata.reasoning_efforts:
-            reasoning_efforts = list(metadata.reasoning_efforts)
-        elif (
-            reasoning_efforts is not None
-            and "none" in metadata.reasoning_efforts
-            and "none" not in reasoning_efforts
-        ):
-            # Catalogs may list only enabled thinking levels, not the explicit off control.
-            reasoning_efforts = ["none", *reasoning_efforts]
-        if default_effort not in (reasoning_efforts or []):
-            default_effort = metadata.default_reasoning_effort
 
     payload: ProviderModelMetadataPayload = {}
     if max_output_tokens is not None:
@@ -578,10 +566,6 @@ def _model_metadata_payload(
         payload["input_modalities"] = input_modalities
     if output_modalities is not None:
         payload["output_modalities"] = output_modalities
-    if reasoning_efforts is not None:
-        payload["reasoning_efforts"] = reasoning_efforts
-        if default_effort and default_effort in reasoning_efforts:
-            payload["default_reasoning_effort"] = default_effort
     return payload
 
 
@@ -716,6 +700,40 @@ def provider_models_payload(
     if not provider_name:
         raise WebUISettingsError("provider is required")
 
+    target_model = (query_first(query, "model") or "").strip()
+    preset_name = (query_first(query, "preset") or "").strip()
+    if ("model" in query or preset_name) and not target_model:
+        raise WebUISettingsError("model is required")
+    if target_model:
+        if preset_name == "default":
+            preset = config.resolve_default_preset()
+        elif preset_name:
+            preset = config.model_presets.get(preset_name)
+            if preset is None:
+                raise WebUISettingsError("unknown model configuration")
+        else:
+            preset = ModelPresetConfig(model=target_model, provider=provider_name)
+        preset = preset.model_copy(update={"model": target_model, "provider": provider_name})
+        resolved_config = resolve_config_env_vars(config)
+        resolved_preset = resolve_config_env_vars(preset)
+        provider_name = resolved_config.get_provider_name(preset=resolved_preset) or provider_name
+        resolved = resolve_settings_provider(resolved_config, provider_name)
+        if resolved is None and provider_name != "auto":
+            raise WebUISettingsError("unknown provider")
+        result = resolved_reasoning_efforts(
+            resolved_config, resolved_preset, http_get=http_get,
+            refresh=query_first(query, "refresh") == "1",
+        )
+        return {
+            "provider": resolved[1] if resolved else provider_name,
+            "label": resolved[0].label if resolved else "Auto",
+            "catalog_kind": model_catalog_kind(resolved[0]) if resolved else "unsupported",
+            "status": "available",
+            "source": result.source,
+            "models": [{"id": target_model, "reasoning_efforts": list(result.values)}],
+            "model_count": 1, "message": None, "fetched_at": time.time(),
+        }
+
     resolved_provider = resolve_settings_provider(config, provider_name)
     if resolved_provider is None:
         raise WebUISettingsError("unknown provider")
@@ -745,6 +763,7 @@ def provider_models_payload(
                 "description": model.description or None,
                 "owned_by": spec.label,
                 "context_window": model.context_window,
+                "reasoning_efforts": list(configured_efforts(provider_config, None)),
             }
             for model in spec.builtin_models
         ]
@@ -766,7 +785,7 @@ def provider_models_payload(
                 "description": model.description or None,
                 "owned_by": model.owned_by or spec.label,
                 "context_window": model.context_window,
-                "reasoning_efforts": list(model.reasoning_efforts),
+                "reasoning_efforts": list(configured_efforts(provider_config, None)),
                 "supports_backend_search": model.supports_backend_search,
                 **({"supports_ultrafast": codex_supports_ultrafast(model.id, model)}
                    if spec.backend == "openai_codex" else {}),
@@ -818,6 +837,8 @@ def provider_models_payload(
     )
     if probe_status != "ok":
         return {**base_payload, "status": probe_status, "message": message}
+    for row in rows:
+        row["reasoning_efforts"] = list(configured_efforts(provider_config, None))
     return {
         **base_payload,
         "status": "available",
@@ -1136,40 +1157,17 @@ def _validate_configured_provider(
         raise WebUISettingsError("provider is not configured")
 
 
-_DEFAULT_REASONING_EFFORT_VALUES: tuple[str, ...] = ("", "low", "medium", "high")
+def resolved_reasoning_efforts(
+    config: Config, preset: ModelPresetConfig, *, http_get: HttpGet | None = None,
+    refresh: bool = False,
+) -> EffortResult:
+    """Resolve one preset; settings snapshots never perform network discovery."""
+    preset = resolve_config_env_vars(preset)
+    return reasoning_effort_choices(config, preset).resolve(preset.model, http_get=http_get, refresh=refresh)
 
 
-def reasoning_effort_values_for(
-    provider_name: str, model: str, metadata: ProviderModelSpec | None = None,
-) -> list[str]:
-    """Return user-facing reasoning_effort options for this provider+model."""
-    if metadata and metadata.reasoning_efforts:
-        return ["", *metadata.reasoning_efforts]
-    spec = find_by_name(provider_name) if provider_name else None
-    if spec is None:
-        return list(_DEFAULT_REASONING_EFFORT_VALUES)
-
-    model_lower = (model or "").lower()
-    if model_lower.rsplit("/", 1)[-1] in KIMI_K3_MODELS:
-        return ["", "low", "high", "max"]
-
-    implicit = getattr(spec, "implicit_reasoning_models", ())
-    if implicit and any(pattern in model_lower for pattern in implicit):
-        return [""]
-
-    metadata = spec.model_metadata(model)
-    if metadata is not None and metadata.reasoning_efforts:
-        return ["", *metadata.reasoning_efforts]
-
-    remap = getattr(spec, "reasoning_effort_remap", ())
-    if remap:
-        wire_values: list[str] = []
-        for _user_value, wire_value in remap:
-            if wire_value and wire_value != "none" and wire_value not in wire_values:
-                wire_values.append(wire_value)
-        return ["", *wire_values]
-
-    return list(_DEFAULT_REASONING_EFFORT_VALUES)
+def reasoning_effort_values_for(config: Config, preset: ModelPresetConfig) -> list[str]:
+    return list(resolved_reasoning_efforts(config, preset).values)
 
 
 class ReasoningOption(TypedDict):
@@ -1190,21 +1188,16 @@ class ModelOptionsCapabilities(TypedDict):
 def model_options_capabilities(
     config: Config, preset: ModelPresetConfig, provider_name: str, metadata: ProviderModelSpec | None,
 ) -> ModelOptionsCapabilities:
-    connection = apply_request_overrides(config.get_provider(preset.model, preset=preset), preset)
-    extra_body = (connection.extra_body or {}) if connection else {}
-    reasoning = extra_body.get("reasoning")
-    experimental = cast(dict[str, object], reasoning).get("experimental") if isinstance(reasoning, dict) else None
-    persistent = isinstance(experimental, dict) and "persistent" in experimental
     options: ModelOptionsCapabilities = {
         "reasoning_effort": {
             "default": preset.reasoning_effort,
-            "values": [] if persistent else [
-                value for value in reasoning_effort_values_for(provider_name, preset.model, metadata) if value
-            ],
+            "values": reasoning_effort_values_for(config, preset),
         },
     }
     spec = find_by_name(provider_name)
     if spec is not None and spec.backend == "openai_codex":
+        connection = apply_request_overrides(config.get_provider(preset.model, preset=preset), preset)
+        extra_body = (connection.extra_body or {}) if connection else {}
         tier = extra_body.get("service_tier")
         inherited = "ultrafast" if tier == "ultrafast" else tier == "priority"
         fast: FastModeOption = {
@@ -1265,7 +1258,7 @@ def _preset_settings_row(
         "provider": preset.provider,
         "resolved_provider": resolved if name is None else provider,
         "model_options": options,
-        "reasoning_effort_values": ["", *options["reasoning_effort"]["values"]],
+        "reasoning_effort_values": options["reasoning_effort"]["values"],
     }
     if name is not None:
         row["codex_fast_mode"] = preset.codex_fast_mode

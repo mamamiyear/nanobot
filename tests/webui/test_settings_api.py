@@ -154,19 +154,20 @@ def test_settings_payload_advanced_flags_and_kimi_reasoning_efforts(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # Kimi K3 models only offer supported reasoning effort values
+    # Kimi K3 obtains menu choices from provider configuration.
     for i, model in enumerate(["kimi-k3", "kimi-k3.1-pro", "kimi-k3.1-pro-highspeed"]):
         with monkeypatch.context() as mp:
             config = Config()
             config.agents.defaults.model = model
             config.agents.defaults.provider = "moonshot"
             config.providers.moonshot.api_key = "moonshot-test-key"
+            config.providers.moonshot.reasoning_efforts = ["low", "high", "max"]
             _use_config(tmp_path, mp, f"kimi_{i}", config)
 
             payload = settings_payload()
             preset = next(row for row in payload["model_presets"] if row["name"] == "default")
             assert preset["model"] == model
-            assert preset["reasoning_effort_values"] == ["", "low", "high", "max"]
+            assert preset["reasoning_effort_values"] == ["low", "high", "max"]
 
     # Network safety fields
     with monkeypatch.context() as mp:
@@ -2333,6 +2334,7 @@ def test_provider_models_payload_http_endpoints_and_filtering(
                     "label": None,
                     "owned_by": None,
                     "context_window": None,
+                    "reasoning_efforts": ["none", "low", "medium", "high"],
                 }
             ]
 
@@ -2384,7 +2386,7 @@ def test_codex_draft_and_preset_capabilities_share_cache_only_catalog(monkeypatc
     config = Config.model_validate({
         "network": {"proxy": "http://proxy.test"}, "providers": {"openai_codex": {"use_proxy": True}},
         "model_presets": {
-            "novel": {"provider": "openai_codex", "model": model},
+            "novel": {"provider": "openai_codex", "model": model, "reasoningEfforts": ["low", "max"]},
             "denied": {"provider": "openai_codex", "model": "openai_codex/gpt-6.2-sol"},
             "other": {"provider": "openai", "model": model},
         },
@@ -2399,7 +2401,8 @@ def test_codex_draft_and_preset_capabilities_share_cache_only_catalog(monkeypatc
     assert "gpt-6.2-astra" in provider["codex_ultrafast_models"]
     options = {row["name"]: row["model_options"] for row in payload["model_presets"]}
     assert options["novel"]["codex_fast_mode"]["ultrafast_supported"]
-    assert options["novel"]["reasoning_effort"]["values"] == ["deep"]
+    # The account catalog controls speed support while the preset supplies the effort menu.
+    assert options["novel"]["reasoning_effort"]["values"] == ["low", "max"]
     assert not options["denied"]["codex_fast_mode"].get("ultrafast_supported")
     assert "codex_fast_mode" not in options["other"]
     assert "deep" not in options["other"]["reasoning_effort"]["values"]
@@ -2451,7 +2454,7 @@ def test_provider_models_payload_oauth_hybrid_catalogs_and_fallbacks(
             "description": "Latest frontier agentic coding model.",
             "owned_by": "OpenAI Codex",
             "context_window": 272000,
-            "reasoning_efforts": ["low", "medium", "high", "xhigh", "max", "ultra"],
+            "reasoning_efforts": ["none", "low", "medium", "high"],
             "supports_backend_search": False,
         }
 
@@ -2537,7 +2540,7 @@ def test_provider_models_payload_oauth_hybrid_catalogs_and_fallbacks(
                 "description": "Latest frontier model",
                 "owned_by": "xAI",
                 "context_window": 500000,
-                "reasoning_efforts": ["xhigh", "high", "medium", "low"],
+                "reasoning_efforts": ["none", "low", "medium", "high"],
                 "supports_backend_search": True,
             },
             {
@@ -2546,7 +2549,7 @@ def test_provider_models_payload_oauth_hybrid_catalogs_and_fallbacks(
                 "description": None,
                 "owned_by": "xAI",
                 "context_window": 500000,
-                "reasoning_efforts": ["high", "medium", "low"],
+                "reasoning_efforts": ["none", "low", "medium", "high"],
                 "supports_backend_search": True,
             },
         ]

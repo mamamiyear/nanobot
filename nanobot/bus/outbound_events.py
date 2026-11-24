@@ -104,6 +104,13 @@ class TurnFailureNotice(AgentEvent):
 
 
 @dataclass(frozen=True)
+class ReasoningEffortChangedEvent(SideChannelReplyEvent):
+    """A successful session command; None restores the preset default."""
+
+    reasoning_effort: str | None = None
+
+
+@dataclass(frozen=True)
 class TurnEndEvent(AgentEvent):
     latency_ms: int | None = None
     goal_state: dict[str, Any] | None = None

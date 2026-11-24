@@ -21,6 +21,7 @@ from nanobot.bus.events import (
     OutboundMessage,
 )
 from nanobot.bus.outbound_events import CommandLine
+from nanobot.command.reasoning import cmd_cre, cmd_lre
 from nanobot.command.results import command_reply, line, render
 from nanobot.command.router import CommandContext, CommandRouter, Handler
 from nanobot.command.spec import BuiltinCommandSpec
@@ -522,6 +523,8 @@ _CORE_BINDINGS = (
     _binding("/status", cmd_status, "activity"),
     _binding("/model", cmd_model, "brain", "[preset]"),
     _binding("/trigger", cmd_trigger, "zap", "<name>"),
+    _binding("/lre", cmd_lre, "brain"),
+    _binding("/cre", cmd_cre, "brain", "<level>"),
     _binding("/dream", cmd_dream, "sparkles"),
     _binding("/dream-log", cmd_dream_log, "book-open", accepts_args=True),
     _binding("/dream-restore", cmd_dream_restore, "undo-2", accepts_args=True),

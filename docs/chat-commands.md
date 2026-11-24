@@ -13,6 +13,9 @@ Use these slash commands inside the WebUI, terminal chat, or connected chat apps
 | `/status` | Show bot status |
 | `/model` | Show the current model and available model presets |
 | `/model <preset>` | Switch and save the model preset for this conversation |
+| `/lre` | List the current model's reasoning levels and active selection |
+| `/cre <level>` | Save a reasoning effort override for this conversation |
+| `/cre default` | Clear the reasoning override and follow the preset default |
 | `/dream` | Run Dream memory consolidation now |
 | `/dream-log` | Show the latest Dream memory change |
 | `/dream-log <sha>` | Show a specific Dream memory change |
@@ -58,6 +61,8 @@ Run `/model` to see your active model and available presets, or switch presets f
 ```
 
 Switching persists for future turns in this conversation (even across restarts) without affecting other conversations or interrupting a reply in progress. To add presets, open **Settings → Models** or see [Configuration: Model presets](./configuration.md#model-presets).
+
+Use `/lre` to list the current model's reasoning choices. The list follows the same preset/provider inheritance and DeepSeek/OpenRouter discovery as WebUI, including a configured default that is missing from the candidate list. `/cre high` selects a level, `/cre none` selects off through the provider's existing adapter, and `/cre default` restores the preset default. Custom level strings are accepted just as in WebUI. Changes persist for future turns in this conversation, preserve its other model options, and do not write `config.json`. A running reply keeps the options captured when it started; switching presets with `/model` clears the session overrides.
 
 ## Goals
 

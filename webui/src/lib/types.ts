@@ -1662,6 +1662,8 @@ export type InboundEvent =
       text: string;
       side_channel?: true;
       command_result?: { command: "/model"; switched_preset: string } | { command: "/trigger"; trigger: TriggerCommandResultInfo };
+      /** Successful /cre receipt; null restores the preset default. */
+      reasoning_effort?: string | null;
       render_as?: "text";
       reply_to?: string;
       media?: string[];

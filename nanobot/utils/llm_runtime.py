@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 from nanobot.providers.base import GenerationSettings, LLMProvider
 from nanobot.providers.model_options import ModelOptions
+from nanobot.providers.reasoning_efforts import ReasoningEffortChoices
 
 if TYPE_CHECKING:
     from nanobot.providers.factory import ProviderSnapshot
@@ -26,6 +27,7 @@ class LLMRuntime:
     model_preset: str | None = None
     snapshot_signature: tuple[object, ...] | None = None
     model_options: ModelOptions = ModelOptions()
+    reasoning_efforts: ReasoningEffortChoices = ReasoningEffortChoices()
 
     def with_model_options(self, options: ModelOptions) -> LLMRuntime:
         if options == self.model_options:
@@ -44,6 +46,7 @@ class LLMRuntime:
         context_window_tokens: int,
         model_preset: str | None = None,
         snapshot_signature: tuple[object, ...] | None = None,
+        reasoning_efforts: ReasoningEffortChoices | None = None,
     ) -> LLMRuntime:
         """Capture provider defaults without retaining mutable generation state."""
         defaults = GenerationSettings()
@@ -63,6 +66,9 @@ class LLMRuntime:
             context_window_tokens=context_window_tokens,
             model_preset=model_preset,
             snapshot_signature=snapshot_signature,
+            reasoning_efforts=reasoning_efforts or ReasoningEffortChoices(
+                default=getattr(generation, "reasoning_effort", defaults.reasoning_effort),
+            ),
         )
 
     def with_generation_overrides(
@@ -102,6 +108,7 @@ def runtime_from_provider_snapshot(
             context_window_tokens=snapshot.context_window_tokens,
             model_preset=snapshot.model_preset,
             snapshot_signature=snapshot.signature,
+            reasoning_efforts=snapshot.reasoning_efforts,
         )
     return LLMRuntime.capture(
         snapshot.provider,
@@ -109,4 +116,5 @@ def runtime_from_provider_snapshot(
         context_window_tokens=snapshot.context_window_tokens,
         model_preset=snapshot.model_preset,
         snapshot_signature=snapshot.signature,
+        reasoning_efforts=snapshot.reasoning_efforts,
     )

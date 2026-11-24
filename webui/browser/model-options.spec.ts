@@ -354,7 +354,7 @@ test("temporary chats and presets without reasoning keep plain model options", a
 });
 
 test("the pending catalog shows the current mode without a menu until the choices arrive", async ({ page }) => {
-  const catalogUrl = /\/api\/settings\/provider-models\?provider=openai_codex$/;
+  const catalogUrl = /\/api\/settings\/provider-models\?provider=openai_codex&model=[^&]+&preset=default$/;
   let releaseCatalog!: () => void;
   const gated = new Promise<void>((resolve) => { releaseCatalog = resolve; });
   await page.route(catalogUrl, async (route) => {
@@ -370,6 +370,7 @@ test("the pending catalog shows the current mode without a menu until the choice
     await expect(summary).toHaveText("Extra deep");
     await expect(selected).not.toHaveAttribute("aria-haspopup", "menu");
     await expect(picker.fast).toBeEnabled();
+    await expect(picker.footer.getByRole("button", { name: "Ultrafast", exact: true })).toBeEnabled();
   } finally {
     releaseCatalog();
   }

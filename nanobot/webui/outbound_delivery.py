@@ -23,6 +23,7 @@ from nanobot.bus.outbound_events import (
     GoalStateSyncEvent,
     GoalStatusEvent,
     ProgressEvent,
+    ReasoningEffortChangedEvent,
     RetryStatusEvent,
     RetryWaitEvent,
     RuntimeModelUpdatedEvent,
@@ -620,6 +621,8 @@ class WebUIOutboundDelivery:
             payload["render_as"] = "text"
         if isinstance(msg.event, SideChannelReplyEvent):
             payload["side_channel"] = True
+        if isinstance(msg.event, ReasoningEffortChangedEvent):
+            payload["reasoning_effort"] = msg.event.reasoning_effort
         turn_id = msg.metadata.get(WEBUI_TURN_METADATA_KEY)
         if isinstance(turn_id, str) and turn_id:
             payload["turn_id"] = turn_id

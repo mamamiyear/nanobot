@@ -940,7 +940,7 @@ function ThreadShellContent({
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const { data: modelOptionsData, select: selectModelOptions, reset: resetModelOptions,
     sendValue: selectedModelOptions, moveToSession: moveModelOptionsToSession } = useSessionModelOptions({
-    sessionKey: session?.key ?? null, preset: activeModelPreset, settings,
+    sessionKey: session?.key ?? null, chatId, preset: activeModelPreset, settings,
     open: modelMenuOpen, disabled: temporary, storedValue: session?.modelOptions,
   });
   // A receipt for the previous chat must not change the newly opened chat's badge.

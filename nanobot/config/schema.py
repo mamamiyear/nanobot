@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, ClassVar, Literal, cast
+from typing import Annotated, Any, ClassVar, Literal, cast
 from urllib.parse import urlsplit
 
 from pydantic import (
+    AfterValidator,
     AliasChoices,
     ConfigDict,
     Field,
@@ -35,6 +36,16 @@ from nanobot.config_base import Base
 from nanobot.cron.types import CronSchedule
 from nanobot.providers.generation import GenerationSettings
 from nanobot.providers.model_api import ModelAPICapabilities, RequestAPI
+
+
+def _normalize_reasoning_efforts(values: list[str]) -> list[str]:
+    cleaned = [value.strip() for value in values]
+    if any(not value for value in cleaned):
+        raise ValueError("reasoningEfforts entries must be non-empty strings")
+    return list(dict.fromkeys(cleaned))
+
+
+ReasoningEffortList = Annotated[list[str], AfterValidator(_normalize_reasoning_efforts)]
 
 
 class ChannelsConfig(Base):
@@ -181,6 +192,7 @@ class ModelPresetConfig(RequestOverrides):
     context_window_tokens: int = 200_000
     temperature: float = 0.1
     reasoning_effort: str | None = None
+    reasoning_efforts: ReasoningEffortList | Literal["auto"] | None = None
     codex_fast_mode: StrictBool | Literal["ultrafast"] | None = None
     api: ModelAPIConfig | None = None
 
@@ -286,6 +298,7 @@ class ProviderConfig(Base):
     extra_query: dict[str, str] | None = None  # Extra query params (e.g. api-version for Azure-style gateways)
     use_proxy: bool = False
     thinking_style: str | None = None
+    reasoning_efforts: ReasoningEffortList | None = None
 
     # Valid values mirror the keys of _THINKING_STYLE_MAP in
     # nanobot/providers/openai_compat_provider.py. Kept duplicated here to

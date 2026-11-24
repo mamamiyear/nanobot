@@ -120,7 +120,21 @@ export function installModelOptionsPreviewApi() {
   const fetch = window.fetch.bind(window);
   window.fetch = async (input, init) => {
     const url = String(input);
-    if (loadCodexCatalog && url.includes("/api/settings/provider-models?")) return fetch(input, init);
+    if (url.includes("/api/settings/provider-models?")) {
+      const query = new URL(url, location.origin).searchParams;
+      const provider = query.get("provider");
+      const model = query.get("model");
+      if (loadCodexCatalog && model) return fetch(input, init);
+      const preset = settings.model_presets.find((row) => row.name === query.get("preset"));
+      const models = model
+        ? [{ id: model, reasoning_efforts: preset?.reasoning_effort_values ?? [] }]
+        : group.presets.filter((row) => row.provider === provider).map((row) => ({
+            id: row.model, supports_ultrafast: row.model_options?.codex_fast_mode?.ultrafast_supported === true,
+          }));
+      return Response.json({
+        provider, label: "Fixture", catalog_kind: "official", status: "available", model_count: models.length, models,
+      });
+    }
     if (url.includes("/webui-thread")) return Response.json({ schemaVersion: 3, projection: "events", events: [] });
     if (url.includes("/commands")) return Response.json({ commands: [] });
     if (url.includes("/api/settings")) return Response.json(settings);

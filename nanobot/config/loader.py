@@ -178,11 +178,14 @@ def save_config(config: Config, config_path: Path | None = None) -> None:
     for alias, provider in (
         ("openaiCodex", config.providers.openai_codex),
         ("xaiGrok", config.providers.xai_grok),
+        ("githubCopilot", config.providers.github_copilot),
     ):
         settings = provider.model_dump(
             mode="json",
             by_alias=True,
-            include={"use_proxy", "extra_body"},
+            include={"reasoning_efforts"} | (
+                {"use_proxy", "extra_body"} if alias != "githubCopilot" else set()
+            ),
             exclude_none=True,
             exclude_unset=True,
         )

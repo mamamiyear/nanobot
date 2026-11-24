@@ -16,7 +16,7 @@ function catalogFailed(payload: ProviderModelsPayload): boolean {
     || payload.source === "stale" || payload.source === "fallback";
 }
 
-function createCatalog(token: string, provider: string) {
+function createCatalog(token: string, provider: string, model?: string, preset?: string) {
   let snapshot: CatalogSnapshot = { payload: null, pending: false, failed: false };
   let request: Promise<void> | null = null;
   const listeners = new Set<() => void>();
@@ -26,7 +26,7 @@ function createCatalog(token: string, provider: string) {
     if (request) return request;
     snapshot = { ...snapshot, pending: true };
     publish();
-    request = fetchProviderModels(token, provider, "", { refresh })
+    request = fetchProviderModels(token, provider, "", { refresh, model, preset })
       .then((payload) => {
         const retainCatalog = payload.status === "error"
           && payload.error_kind !== "auth_required" && isCatalogAvailable(snapshot.payload);
@@ -63,16 +63,16 @@ type Catalog = ReturnType<typeof createCatalog>;
 // belonging to superseded configurations without persisting browser-side data.
 const catalogs = new WeakMap<object, Map<string, Catalog>>();
 
-export function getProviderModelCatalog(revision: object, token: string, provider: string): Catalog {
+export function getProviderModelCatalog(revision: object, token: string, provider: string, model?: string, preset?: string): Catalog {
   let entries = catalogs.get(revision);
   if (!entries) {
     entries = new Map();
     catalogs.set(revision, entries);
   }
-  const key = JSON.stringify([token, provider]);
+  const key = JSON.stringify([token, provider, model, preset]);
   let catalog = entries.get(key);
   if (!catalog) {
-    catalog = createCatalog(token, provider);
+    catalog = createCatalog(token, provider, model, preset);
     entries.set(key, catalog);
   }
   return catalog;

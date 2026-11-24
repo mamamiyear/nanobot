@@ -613,9 +613,11 @@ export function ModelsSettings({
         <ReasoningEffortPicker
           onSelect={edits.complete}
           token={token}
+          providerName={form.provider}
+          preset={creating ? undefined : selectedPreset?.name}
           provider={selectedProvider ?? settings.providers.find((provider) => provider.name === selectedPreset?.resolved_provider)}
           model={form.model}
-          savedValues={form.model === selectedPreset?.model && form.provider === selectedPreset.provider
+          savedValues={!creating && form.model === selectedPreset?.model && form.provider === selectedPreset.provider
             ? selectedPreset.reasoning_effort_values : undefined}
           value={form.reasoningEffort}
           onChange={(reasoningEffort) => setForm((prev) => ({ ...prev, reasoningEffort }))}
