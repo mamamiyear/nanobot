@@ -95,8 +95,10 @@ def _target() -> str:
     arch = {"x86_64": "x64", "amd64": "x64", "arm64": "aarch64", "aarch64": "aarch64"}.get(
         platform.machine().lower(), "unknown",
     )
+    libc = platform.libc_ver()[0]
+    # A musl loader may also be installed on a glibc host.
     musl = system == "linux" and (
-        platform.libc_ver()[0] == "musl" or any(Path("/lib").glob("ld-musl-*.so.1"))
+        libc == "musl" or (not libc and any(Path("/lib").glob("ld-musl-*.so.1")))
     )
     target = f"{system}-{arch}" + ("-musl" if musl else "")
     if arch == "x64":
