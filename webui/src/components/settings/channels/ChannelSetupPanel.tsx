@@ -1,4 +1,5 @@
 import { channelApplyIssue } from "./channelApplyIssue";
+import type { GatewayAuth } from "@/lib/http";
 import { channelValidationMessage } from "./validationMessages";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import {
@@ -67,7 +68,7 @@ export function ChannelSetupPanel({
   onBeforeCloseChange,
   onConfigureMcp,
 }: {
-  token: string;
+  token: GatewayAuth;
   feature: NanobotFeatureInfo;
   actionKey: string | null;
   showBrandLogos: boolean;
@@ -223,7 +224,7 @@ function ChannelSetupSurface({
   onBeforeCloseChange,
 }: {
   header: ReactNode;
-  token: string;
+  token: GatewayAuth;
   feature: NanobotFeatureInfo;
   setup: ChannelSetupPresentation;
   connectRequestId: number;

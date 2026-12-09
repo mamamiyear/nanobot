@@ -1,9 +1,10 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
+import type { BotsConfig } from "../bot-config";
 
 const key = "websocket:review";
 const title = "Review the release checklist";
 const secondKey = "websocket:notes";
-async function openReview(page: Page, split = false) {
+async function openReview(page: Page, { split = false, botId }: { split?: boolean; botId?: string } = {}) {
   const sessions = [{ key, title }, ...(split ? [{ key: secondKey, title: "Release notes" }] : [])];
   let sidebar = split ? { workbench: { version: 1, tabs: { [`tab:${key}`]: {
     explicit: true, title: "Review", paneKeys: [key, secondKey], layout: "columns",
@@ -12,7 +13,7 @@ async function openReview(page: Page, split = false) {
   await page.addInitScript(() => localStorage.setItem("nanobot.locale", "en"));
   await page.route("**/webui/bootstrap*", route => route.fulfill({ json: {
     token: "test", api_token: "test", ws_path: "/rename-events", expires_in: 300,
-    terminal: { webui: { capabilities: ["webui.core.v1"] } },
+    terminal: { webui: { min_protocol: 1, max_protocol: 1, capabilities: ["webui.core.v1"] } },
   } }));
   await page.routeWebSocket("**/rename-events*", ws => {
     socket = ws;
@@ -32,13 +33,13 @@ async function openReview(page: Page, split = false) {
     if (url.pathname.endsWith("/webui-thread")) return route.fulfill({ json: { schemaVersion: 3, projection: "events", events: [] } });
     return route.fulfill({ status: 404, json: {} });
   });
-  await page.goto("/#/chat/websocket%3Areview");
+  await page.goto(`/${botId ? `?bot=${botId}` : ""}#/chat/websocket%3Areview`);
   return () => socket.send(JSON.stringify({ event: "user_message", chat_id: "review", turn_id: "check",
     active_turn_id: "check", starts_turn: true, text: "Check the release" }));
 }
 
 test("switches split panes with a click and renames directly from the current title", async ({ page }) => {
-  const startReview = await openReview(page, true);
+  const startReview = await openReview(page, { split: true });
   const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
   const review = breadcrumb.getByRole("button", { name: new RegExp(`^(?:Rename: )?${title}$`) });
   const notes = breadcrumb.getByRole("button", { name: /^(?:Rename: )?Release notes$/ });
@@ -69,6 +70,44 @@ test("switches split panes with a click and renames directly from the current ti
   await input.press("Enter");
   await expect(breadcrumb.getByRole("button", { name: /^(?:Rename: )?Published notes$/ })).toHaveAttribute("aria-current", "page");
   await expect(review).toBeVisible();
+});
+
+test("fits the gateway mark, name, and chevron inside the session list capsule", async ({ page, baseURL }) => {
+  const apiBaseUrl = new URL(baseURL!).origin;
+  const bots: BotsConfig = { default: "main", bots: [
+    { id: "main", name: "Savior", apiBaseUrl, iconUrl: `${apiBaseUrl}/brand/nanobot_favicon_32.png` },
+    { id: "test", name: "Staging gateway with a longer name", apiBaseUrl },
+  ] };
+  // Supply the build-time gateway configuration only to this page.
+  await page.route("**/src/lib/bots.ts*", async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: `globalThis.__NANOBOT_BOTS__ = ${JSON.stringify(bots)};\n${await response.text()}` });
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openReview(page, { botId: "main" });
+  await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Savior");
+
+  const capsule = page.getByTestId("topbar-left-capsule");
+  const home = capsule.getByTestId("topbar-overview-button");
+  const switcher = capsule.getByRole("button", { name: "Switch bot (Savior)" });
+  const gatewayName = switcher.getByText("Savior", { exact: true });
+  await home.click();
+  await expect(page.getByTestId("mission-control-view")).toBeVisible();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    const [pill, mark, name, chevron] = await Promise.all(
+      [capsule, home.locator("[data-bot-mark]"), gatewayName, switcher.locator("svg")]
+        .map(async element => (await element.boundingBox())!),
+    );
+    expect(mark.x).toBeGreaterThan(pill.x);
+    expect(name.x).toBeGreaterThan(mark.x + mark.width);
+    expect(chevron.x).toBeGreaterThan(name.x + name.width);
+    expect(chevron.x + chevron.width).toBeLessThan(pill.x + pill.width);
+    expect(await gatewayName.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
+  }
+  await switcher.click();
+  await expect(page.getByRole("menuitemradio", { name: "Savior" })).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("menuitemradio", { name: "Staging gateway with a longer name" })).toBeVisible();
 });
 
 test("renames a lone session from its breadcrumb title and reopens the editor from mobile More", async ({ page }) => {

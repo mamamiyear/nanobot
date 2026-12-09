@@ -1,5 +1,6 @@
 import { isAppsSection, SETTINGS_SECTION_KEYS, type SettingsFocusTarget } from "@/components/settings/contracts";
 import type { SettingsSectionKey } from "@/components/settings/SettingsView";
+import { gatewayStorageKey } from "@/lib/gateway-storage";
 
 export const RESTART_STARTED_KEY = "nanobot-webui.restartStartedAt";
 export const RESTART_ROUTE_KEY = "nanobot-webui.restartRoute";
@@ -43,25 +44,26 @@ function fallbackRestartHash(hash: string): boolean {
   return !hash || hash === "/" || hash === "/new";
 }
 
-export function rememberRestartRoute(): void {
+export function rememberRestartRoute(scope?: string): void {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(RESTART_ROUTE_KEY, window.location.hash || "#/new");
+    window.localStorage.setItem(gatewayStorageKey(RESTART_ROUTE_KEY, scope), window.location.hash || "#/new");
   } catch {
     // ignore storage errors
   }
 }
 
-function maybeRestoreRestartHash(hash: string): string {
+function maybeRestoreRestartHash(hash: string, scope?: string): string {
   if (typeof window === "undefined" || !fallbackRestartHash(hash)) return hash;
   try {
-    const startedAt = Number(window.localStorage.getItem(RESTART_STARTED_KEY) ?? "0");
-    const storedHash = window.localStorage.getItem(RESTART_ROUTE_KEY);
+    const routeKey = gatewayStorageKey(RESTART_ROUTE_KEY, scope);
+    const startedAt = Number(window.localStorage.getItem(gatewayStorageKey(RESTART_STARTED_KEY, scope)) ?? "0");
+    const storedHash = window.localStorage.getItem(routeKey);
     if (!startedAt || !storedHash || Date.now() - startedAt > RESTART_ROUTE_TTL_MS) {
-      window.localStorage.removeItem(RESTART_ROUTE_KEY);
+      window.localStorage.removeItem(routeKey);
       return hash;
     }
-    window.localStorage.removeItem(RESTART_ROUTE_KEY);
+    window.localStorage.removeItem(routeKey);
     const nextHash = storedHash.startsWith("#") ? storedHash : `#${storedHash}`;
     window.history.replaceState(
       null,
@@ -74,12 +76,12 @@ function maybeRestoreRestartHash(hash: string): string {
   }
 }
 
-export function readShellRoute(): ShellRoute {
+export function readShellRoute(scope?: string): ShellRoute {
   if (typeof window === "undefined") return defaultShellRoute();
   const currentHash = window.location.hash.startsWith("#")
     ? window.location.hash.slice(1)
     : window.location.hash;
-  const hash = maybeRestoreRestartHash(currentHash);
+  const hash = maybeRestoreRestartHash(currentHash, scope);
   if (!hash || hash === "/") return { ...defaultShellRoute(), landing: true };
   if (hash === "/new") return defaultShellRoute();
 

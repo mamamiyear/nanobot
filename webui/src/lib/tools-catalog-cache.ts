@@ -1,9 +1,10 @@
+import type { GatewayAuth } from "@/lib/http";
 import { fetchCliApps, fetchMcpPresets } from "./api";
 import type { CliAppsPayload, McpPresetsPayload } from "./types";
 
 export const TOOLS_CATALOG_TTL_MS = 30_000;
 
-function createToolsCatalog(token: string) {
+function createToolsCatalog(token: GatewayAuth) {
   let snapshot: { cliApps: CliAppsPayload | null; mcpPresets: McpPresetsPayload | null; invalidation: number } = {
     cliApps: null, mcpPresets: null, invalidation: 0,
   };
@@ -104,10 +105,10 @@ function createToolsCatalog(token: string) {
 
 // App creates a client per host connection. Keep only its current auth scope;
 // superseded clients and credentials never persist in browser storage.
-const catalogs = new WeakMap<object, { token: string; catalog: ToolsCatalog }>();
+const catalogs = new WeakMap<object, { token: GatewayAuth; catalog: ToolsCatalog }>();
 export type ToolsCatalog = ReturnType<typeof createToolsCatalog>;
 
-export function getToolsCatalog(client: object, token: string): ToolsCatalog {
+export function getToolsCatalog(client: object, token: GatewayAuth): ToolsCatalog {
   const existing = catalogs.get(client);
   if (existing?.token === token) return existing.catalog;
   const catalog = createToolsCatalog(token);

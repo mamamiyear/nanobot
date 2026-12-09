@@ -1,3 +1,4 @@
+import type { GatewayAuth } from "@/lib/http";
 import { type KeyboardEvent, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { DialogSearchRow, SearchMark, SearchSummary, useSettledSearch } from "@/components/ui/search";
 import { useTranslation } from "react-i18next";
@@ -91,7 +92,7 @@ interface SessionSearchDialogProps {
   messageCache?: ThreadMessageCache;
   onOpenChange: (open: boolean) => void;
   onPresenceChange?: (present: boolean) => void;
-  getToken?: () => string;
+  getToken?: () => GatewayAuth;
   onSelect: (key: string, target?: SearchMessageTarget) => void;
 }
 

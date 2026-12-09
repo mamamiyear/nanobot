@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useClient } from "@/providers/ClientProvider";
+import { gatewayBearer } from "@/lib/http";
 import { usePageVisibility } from "@/hooks/usePageVisibility";
 import { readPairReturn } from "@/lib/remote-pair-return";
 import { needsRemoteSetup, readRemoteInstances, readSelectedRemote, readRecentRemotes, rememberSelectedRemote, rememberRecentRemote, remoteAction, validateRemoteConnection, type RemoteConnection, type RemoteDirectory, type SelectedRemote } from "@/lib/remote-instances";
@@ -126,7 +127,7 @@ export function useHostSessions() {
       if (ids.every((id) => pendingRead.ids.includes(id))) return pendingRead.promise;
       return pendingRead.promise.catch(() => {}).then(() => read(ids, wanted));
     }
-    const promise = readRemoteInstances(getToken(), ids).then((next) => {
+    const promise = readRemoteInstances(gatewayBearer(getToken()), ids).then((next) => {
       if (!mounted.current || generation !== directoryGeneration.current) return next;
       applyDirectory(next);
       for (const [id, frame] of cache.current) {

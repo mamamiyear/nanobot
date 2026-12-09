@@ -1,3 +1,4 @@
+import type { GatewayAuth } from "@/lib/http";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FilePreviewPanelView, type FilePreviewPanelState } from "@/components/FilePreviewPanelView";
 import { ApiError, fetchFilePreview } from "@/lib/api";
@@ -6,7 +7,7 @@ import type { FilePreviewPayload } from "@/lib/types";
 interface FilePreviewPanelProps {
   sessionKey: string;
   path: string;
-  token: string;
+  token: GatewayAuth;
   loadPreview?: (path: string) => Promise<FilePreviewPayload>;
   initialPreview?: FilePreviewPayload;
   onOpenFilePreview?: (path: string) => void;

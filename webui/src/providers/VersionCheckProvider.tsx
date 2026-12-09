@@ -1,3 +1,4 @@
+import type { GatewayAuth } from "@/lib/http";
 import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
 
 import { checkVersion, changeUpdateChannel, UPDATE_METHODS, type ReleaseStatus, type UpdateChannel, type UpdateMethod, type WebUIMutationTransport } from "@/lib/api";
@@ -27,7 +28,7 @@ const VersionCheckContext = createContext<VersionCheckState | null>(null);
 
 // Per-connection store: old responses can only update their original store.
 // Changing credentials must not remount the application or discard chat drafts.
-function createVersionCheck(token: string, channels: boolean, client?: WebUIMutationTransport) {
+function createVersionCheck(token: GatewayAuth, channels: boolean, client?: WebUIMutationTransport) {
   let snapshot: Omit<VersionCheckState, "check" | "dismiss" | "changeChannel"> = {
     result: null, checking: false, dismissedVersion: null, installationMethod: null,
     releaseStatus: null, canChangeChannel: false, changingChannel: false, channelError: "",
@@ -97,7 +98,7 @@ function createVersionCheck(token: string, channels: boolean, client?: WebUIMuta
 }
 
 export function VersionCheckProvider({ token, channels = false, client, children }: {
-  token: string;
+  token: GatewayAuth;
   channels?: boolean;
   client?: WebUIMutationTransport;
   children: ReactNode;

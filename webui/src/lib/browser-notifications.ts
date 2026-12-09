@@ -1,5 +1,6 @@
 import { readLocalPreferences, writeLocalPreferences } from "./local-preferences";
 import type { TaskNotice } from "./nanobot-client";
+import { webuiEntryUrl } from "./webui-path";
 
 export type NotificationProblem = "insecure" | "unsupported" | "denied" | "revoked" | "dismissed" | "permissionFailed" | "workerUnavailable" | "displayFailed";
 export type NotificationResult = "submitted" | "skipped" | NotificationProblem;
@@ -82,10 +83,11 @@ export function taskNoticeKey(notice: TaskNotice): string | null {
     ? JSON.stringify([event.chat_id, event.recovery_id, event.status]) : null;
 }
 
-export function notificationChatUrl(chatId: string, temporary: boolean, sessionKey = `websocket:${chatId}`): string {
-  // The page origin identifies the gateway, including isolated remote views.
-  // Never copy the page's query, fragment, userinfo, or any auth token.
-  return `${window.location.origin}/${temporary ? "#/temporary/" : "#/chat/"}${encodeURIComponent(temporary ? chatId : sessionKey)}`;
+export function notificationChatUrl(chatId: string, temporary: boolean, sessionKey = `websocket:${chatId}`, botId?: string): string {
+  const url = webuiEntryUrl();
+  if (botId) url.searchParams.set("bot", botId);
+  url.hash = temporary ? `/temporary/${encodeURIComponent(chatId)}` : `/chat/${encodeURIComponent(sessionKey)}`;
+  return url.href;
 }
 
 export interface NotificationPreview {

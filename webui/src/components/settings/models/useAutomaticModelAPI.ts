@@ -1,3 +1,4 @@
+import type { GatewayAuth } from "@/lib/http";
 import { useEffect, useState } from "react";
 
 import { fetchAutomaticModelAPI } from "@/lib/api";
@@ -6,7 +7,7 @@ import type { AutomaticModelAPIPayload, SettingsPayload } from "@/lib/types";
 export function useAutomaticModelAPI({
   token, provider, model, reasoningEffort, providers, editorOpen,
 }: {
-  token: string;
+  token: GatewayAuth;
   provider: string;
   model: string;
   reasoningEffort: string;

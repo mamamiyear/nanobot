@@ -1,3 +1,4 @@
+import type { GatewayAuth } from "@/lib/http";
 import { useCallback, useState } from "react";
 
 import type { AutomationAction } from "@/components/settings/system/AutomationsSettings";
@@ -10,7 +11,7 @@ import type { AutomationUpdatePayload, SessionAutomationJob } from "@/lib/types"
 interface SessionInfoPopoverProps {
   client: WebUIMutationTransport;
   sessionKey: string;
-  token: string;
+  token: GatewayAuth;
 }
 
 export function SessionInfoPopover({ client, sessionKey, token }: SessionInfoPopoverProps) {

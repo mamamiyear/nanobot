@@ -1,3 +1,4 @@
+import type { GatewayAuth } from "@/lib/http";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { AutomationChatBindingView, type AutomationChatNames, type ChangeAutomationChat } from "./AutomationChatBindingView";
@@ -8,7 +9,7 @@ import type { AutomationChatsPayload, SessionAutomationJob } from "@/lib/types";
 export type { AutomationChatNames, ChangeAutomationChat } from "./AutomationChatBindingView";
 
 export function AutomationChatBinding({ job, token, chatNames, onSave, children }: {
-  job: SessionAutomationJob; token: string; onSave: ChangeAutomationChat;
+  job: SessionAutomationJob; token: GatewayAuth; onSave: ChangeAutomationChat;
   chatNames?: AutomationChatNames;
   children: (picker: ReactNode) => ReactNode;
 }) {

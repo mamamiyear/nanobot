@@ -10,7 +10,7 @@ export function FeishuConnectFlow({
   connectRequestId,
   onFeaturesUpdate,
 }: {
-  token: string;
+  token: GatewayAuth;
   instanceId?: string;
   mode?: "replace" | "create";
   idleLabel?: string;
@@ -30,3 +30,4 @@ export function FeishuConnectFlow({
     />
   );
 }
+import type { GatewayAuth } from "@/lib/http";

@@ -1,3 +1,6 @@
+import { webuiPath } from "@/lib/webui-path";
+import { gatewayBearer, type GatewayAuth } from "@/lib/http";
+import { gatewayStorageKey } from "@/lib/gateway-storage";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { useTranslation } from "react-i18next";
@@ -15,20 +18,27 @@ const RECOVERY_KEY = "nanobot.pending-update-recovery.v1";
 const terminal = new Set(["preparation_failed", "handoff_failed", "restart_failed", "succeeded", "failed", "cancelled"]);
 const UpdateFlowContext = createContext<{ open: (() => void) | undefined; pending: boolean }>({ open: undefined, pending: false });
 
-function savedJob(): string | null {
+function savedJob(storageKey: string): string | null {
   try {
-    const id = sessionStorage.getItem(STORAGE_KEY);
+    const id = sessionStorage.getItem(storageKey);
     return id && /^[0-9a-f-]{36}$/.test(id) ? id : null;
   } catch { return null; }
 }
-function remember(id: string | null) {
-  try { if (id) sessionStorage.setItem(STORAGE_KEY, id); else { sessionStorage.removeItem(STORAGE_KEY); sessionStorage.removeItem(RECOVERY_KEY); } } catch { /* Memory state still works. */ }
-}
-
 export function UpdateFlowProvider({ client, token, enabled, canSettleHandoff = false, children }: {
-  client: NanobotClient; token: string; enabled: boolean; canSettleHandoff?: boolean; children: ReactNode;
+  client: NanobotClient; token: GatewayAuth; enabled: boolean; canSettleHandoff?: boolean; children: ReactNode;
 }) {
   const { t } = useTranslation();
+  const storageKey = gatewayStorageKey(STORAGE_KEY, client.gateway?.scope);
+  const recoveryKey = gatewayStorageKey(RECOVERY_KEY, client.gateway?.scope);
+  const remember = (id: string | null) => {
+    try {
+      if (id) sessionStorage.setItem(storageKey, id);
+      else {
+        sessionStorage.removeItem(storageKey);
+        sessionStorage.removeItem(recoveryKey);
+      }
+    } catch { /* Memory state still works. */ }
+  };
   const [open, setOpen] = useState(false);
   const [review, setReview] = useState<UpdateReviewResponse | null>(null);
   const [job, setJob] = useState<UpdateJob | null>(null);
@@ -58,17 +68,17 @@ export function UpdateFlowProvider({ client, token, enabled, canSettleHandoff = 
     setReview(null);
     setJob(null);
     setError("");
-    const id = enabled ? savedJob() : null;
+    const id = enabled ? savedJob(storageKey) : null;
     // Retain a plain-text host command for an offline gateway, never consent.
     // It is displayed, not executed by the browser.
     try {
-      const saved = JSON.parse(sessionStorage.getItem(RECOVERY_KEY) || "null");
+      const saved = JSON.parse(sessionStorage.getItem(recoveryKey) || "null");
       setRecovery(saved?.id === id && typeof saved.command === "string" ? saved.command : "");
       setAutomaticRecovery(saved?.id === id && saved.automatic === true);
     } catch { setRecovery(""); setAutomaticRecovery(false); }
     setPendingId(id);
     setOpen(!!id);
-  }, [client, token, enabled]);
+  }, [client, token, enabled, recoveryKey, storageKey]);
 
   const execute = useCallback(async (id: string) => {
     if (inFlight.current) return;
@@ -115,7 +125,7 @@ export function UpdateFlowProvider({ client, token, enabled, canSettleHandoff = 
         setAutomaticRecovery(next.automatic_recovery === true);
         if (next.recovery_command) {
           setRecovery(next.recovery_command);
-          try { sessionStorage.setItem(RECOVERY_KEY, JSON.stringify({ id: next.id, command: next.recovery_command, automatic: next.automatic_recovery === true })); } catch { /* Still available until reload. */ }
+          try { sessionStorage.setItem(recoveryKey, JSON.stringify({ id: next.id, command: next.recovery_command, automatic: next.automatic_recovery === true })); } catch { /* Still available until reload. */ }
         }
         if (next.recorded_phase !== "ready" || next.execution_confirmation_id) {
           setOffline(false);
@@ -165,7 +175,7 @@ export function UpdateFlowProvider({ client, token, enabled, canSettleHandoff = 
     };
     void refresh(pollAttempt > 0);
     return () => { active = false; clearTimeout(timer); };
-  }, [client, enabled, pendingId, token, execute, t, pollAttempt]);
+  }, [client, enabled, pendingId, token, execute, t, pollAttempt, recoveryKey]);
 
   const inspect = async (retireId?: string) => {
     if (inFlight.current) return;
@@ -220,7 +230,7 @@ export function UpdateFlowProvider({ client, token, enabled, canSettleHandoff = 
     setError("");
     remember(id);
     setAutomaticRecovery(review.plan.automatic_recovery === true);
-    try { sessionStorage.setItem(RECOVERY_KEY, JSON.stringify({ id, automatic: review.plan.automatic_recovery === true })); } catch { /* Memory state still works. */ }
+    try { sessionStorage.setItem(recoveryKey, JSON.stringify({ id, automatic: review.plan.automatic_recovery === true })); } catch { /* Memory state still works. */ }
     try {
       const response = await prepareUpdate(client, id);
       if (generation.current === current) { setJob(response.job); setPendingId(id); }
@@ -300,7 +310,7 @@ export function UpdateFlowProvider({ client, token, enabled, canSettleHandoff = 
         onOpenAutoFocus={(event) => { event.preventDefault(); heading.current?.focus(); }}
         onCloseAutoFocus={(event) => { event.preventDefault(); if (trigger.current?.isConnected) trigger.current.focus(); }}>
         <div aria-live="polite" aria-atomic="true" aria-busy={busy}>
-          <img src="/brand/nanobot_mark.svg" alt="" draggable={false} className="mb-3 h-9 w-9 select-none" />
+          <img src={webuiPath("/brand/nanobot_mark.svg")} alt="" draggable={false} className="mb-3 h-9 w-9 select-none" />
           <AlertDialogTitle ref={heading} tabIndex={-1} className="flex items-center gap-2 text-lg font-semibold leading-7 tracking-tight outline-none">
             {busy && <LoadingRing className="h-4 w-4 shrink-0 text-muted-foreground" />}
             <span>{guide
@@ -325,7 +335,7 @@ export function UpdateFlowProvider({ client, token, enabled, canSettleHandoff = 
         {guide && review ? (
           <div className="min-h-0 overflow-y-auto overscroll-contain">
             <UpdateGuide
-              key={`${token}:${review.plan.id}`}
+              key={`${gatewayBearer(token)}:${review.plan.id}`}
               guide={guide}
               token={token}
               targetVersion={review.plan.target_version}

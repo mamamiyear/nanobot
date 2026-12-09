@@ -5,6 +5,7 @@ import { LoadingRing } from "@/components/ui/loading-ring";
 import { BlurMorph } from "@/components/ui/motion-primitives";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip-primitives";
 import { fetchLinkPreview, type LinkPreviewData } from "@/lib/api";
+import type { GatewayAuth } from "@/lib/http";
 import { cn } from "@/lib/utils";
 
 type LoadPreview = (url: string) => Promise<LinkPreviewData | null>;
@@ -21,7 +22,7 @@ function safeHost(href: string): string {
   }
 }
 
-export function LinkPreviewProvider({ token, children }: { token?: string; children: ReactNode }) {
+export function LinkPreviewProvider({ token, children }: { token?: GatewayAuth; children: ReactNode }) {
   const load = useMemo((): LoadPreview | null => {
     if (!token) return null;
     const cache = new Map<string, { expires: number; data: ReturnType<LoadPreview> }>();

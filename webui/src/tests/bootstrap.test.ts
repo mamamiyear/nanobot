@@ -79,6 +79,31 @@ describe("bootstrap helpers", () => {
     });
   });
 
+  it("uses the configured Gateway and advertised WebSocket even when the static site is on port 5173", () => {
+    vi.stubGlobal("window", { location: { port: "5173", hostname: "static.example", protocol: "http:" } });
+    const base = "https://gw.example:8443";
+    expect(deriveWsUrl("/socket", "tok", "wss://socket.example/chat?mode=web", base))
+      .toBe("wss://socket.example/chat?mode=web&token=tok");
+    expect(deriveWsUrl("/socket", "tok", undefined, base)).toBe("wss://gw.example:8443/socket?token=tok");
+  });
+
+  it.each([
+    [undefined, "unknown"],
+    [{ min_protocol: 1, max_protocol: 0, capabilities: [] }, "unknown"],
+    [{ min_protocol: 2, max_protocol: 3, capabilities: ["webui.core.v1"] }, "update_client"],
+    [{ min_protocol: 1, max_protocol: 2, capabilities: ["webui.other.v1"] }, "update_host"],
+    [{ min_protocol: 1, max_protocol: 2, capabilities: ["webui.other.v1", "webui.core.v1"] }, null],
+  ])("checks the core WebUI contract for direct bootstrap %j", async (webui, kind) => {
+    const mockFetch = vi.fn(async () => Response.json({ ws_path: "/", terminal: { webui } }));
+    vi.stubGlobal("fetch", mockFetch);
+    const result = fetchBootstrap("https://gw.example", "fixture-secret");
+    if (kind) await expect(result).rejects.toMatchObject({ kind });
+    else await expect(result).resolves.toMatchObject({ ws_path: "/" });
+    expect(mockFetch).toHaveBeenCalledWith("https://gw.example/webui/bootstrap", expect.objectContaining({
+      credentials: "omit", redirect: "error", headers: { "X-Nanobot-Auth": "fixture-secret" },
+    }));
+  });
+
   it("consumes bootstrap secrets from URL fragments and pasted hashchange events", async () => {
     window.history.replaceState(
       null,

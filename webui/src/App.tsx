@@ -2,10 +2,13 @@ import {
   lazy,
   Suspense,
   useCallback,
+  useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import { ArrowRight, CircleHelp, Eye, EyeOff } from "@/icons";
 import { LoadingRing } from "@/components/ui/loading-ring";
@@ -17,6 +20,8 @@ import { WorkspaceTopBar } from "@/components/session/WorkspaceTopBar";
 import { RemoteInstances } from "@/components/remote/RemoteInstances";
 import { useRemoteConnections } from "@/components/remote/remote-context";
 import { LazyRemoteConnectionsPage } from "@/components/remote/LazyRemoteConnectionsPage";
+import { BotMark, BotSelectionContext, BotSwitcher } from "@/components/BotSwitcher";
+import { webuiPath } from "@/lib/webui-path";
 import { matchSidebarShortcut } from "@/lib/sidebar-shortcuts";
 import { isChannelChatAlias } from "@/lib/session-identity";
 import { invalidateToolsCatalog } from "@/lib/tools-catalog-cache";
@@ -24,6 +29,9 @@ import type { SettingsSectionKey } from "@/components/settings/SettingsView";
 import { StartupShell } from "@/components/StartupShell";
 import { ComposerDraftStore } from "@/lib/composer-draft";
 import { LazyThreadShell as ThreadShell, preloadThreadShell } from "@/components/thread/lazy-thread-shell";
+import { botsConfig, botStorageScope, configuredBot } from "@/lib/bots";
+import { gatewayStorageKey } from "@/lib/gateway-storage";
+import type { BotConfig } from "../bot-config";
 import { ThreadVisibilityContext } from "@/hooks/useThreadVisibility";
 import { type SettingsExitGuard, type SettingsFocusTarget } from "@/components/settings/contracts";
 import {
@@ -83,7 +91,7 @@ import { deriveTitle, displayTitle } from "@/lib/format";
 import { BrowserNotifications, useBrowserNotificationLifecycle } from "@/components/BrowserNotifications";
 import { switchModelPreset } from "@/lib/switch-model-preset";
 import { ThreadMessageCache } from "@/lib/thread-message-cache";
-import { webuiThreadCache } from "@/lib/webui-thread-cache";
+import { webuiThreadCacheFor } from "@/lib/webui-thread-cache";
 import { FilePreviewStore } from "@/hooks/useFilePreviewState";
 import { ClientProvider, useClient } from "@/providers/ClientProvider";
 import { BackgroundProvider } from "@/providers/BackgroundProvider";
@@ -249,7 +257,7 @@ function AuthForm({ onSecret }: {
         >
           <div className="text-center">
             <div className="mx-auto mb-7 grid h-24 w-24 place-items-center rounded-full bg-gradient-to-b from-card to-card/35 shadow-[0_16px_28px_hsl(var(--foreground)/0.10)] dark:shadow-[0_16px_28px_rgba(0,0,0,0.28)]">
-              <img src="/brand/nanobot_mark.svg" alt="" width={56} height={56}
+              <img src={webuiPath("/brand/nanobot_mark.svg")} alt="" width={56} height={56}
                 draggable={false} className="h-14 w-14 select-none" />
             </div>
             <h1 id="webui-auth-title" className="text-balance text-2xl font-semibold tracking-tight text-foreground">
@@ -335,10 +343,10 @@ function AuthForm({ onSecret }: {
   );
 }
 
-function readSessionUpdateChatIds(): Set<string> {
+function readSessionUpdateChatIds(scope?: string): Set<string> {
   if (typeof window === "undefined") return new Set();
   try {
-    const raw = window.localStorage.getItem(SESSION_UPDATES_STORAGE_KEY);
+    const raw = window.localStorage.getItem(gatewayStorageKey(SESSION_UPDATES_STORAGE_KEY, scope));
     const parsed = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(parsed)) return new Set();
     return new Set(parsed.filter((item): item is string => typeof item === "string"));
@@ -347,10 +355,10 @@ function readSessionUpdateChatIds(): Set<string> {
   }
 }
 
-function writeSessionUpdateChatIds(chatIds: Set<string>): void {
+function writeSessionUpdateChatIds(chatIds: Set<string>, scope?: string): void {
   try {
     window.localStorage.setItem(
-      SESSION_UPDATES_STORAGE_KEY,
+      gatewayStorageKey(SESSION_UPDATES_STORAGE_KEY, scope),
       JSON.stringify(Array.from(chatIds)),
     );
   } catch {
@@ -368,8 +376,8 @@ function normalizeWorkspaceScope(scope: WorkspaceScopePayload): WorkspaceScopePa
   };
 }
 
-function prefetchChat() {
-  const route = readShellRoute();
+function prefetchChat(scope?: string) {
+  const route = readShellRoute(scope);
   if (route.view === "chat" && !route.landing) {
     preloadThreadShell();
     if (route.activeKey) {
@@ -380,33 +388,90 @@ function prefetchChat() {
   }
 }
 
+function botFromLocation(): BotConfig | undefined {
+  return configuredBot(new URLSearchParams(window.location.search).get("bot"));
+}
+
+function BotAccess({ children }: { children: ReactNode }) {
+  return <div className="flex h-full min-h-0 flex-col">
+    <header className="flex shrink-0 items-center gap-1 border-b border-border/50 bg-sidebar px-3 py-2">
+      <BotMark />
+      <BotSwitcher />
+    </header>
+    <div className="min-h-0 flex-1">{children}</div>
+  </div>;
+}
+
 export default function App() {
   useAppViewport();
   useBrowserNotificationLifecycle();
   useReadingTypography();
+  const [bot, setBot] = useState(() => botFromLocation() ?? configuredBot(null));
+  useLayoutEffect(() => {
+    if (!botsConfig) return;
+    const read = () => {
+      const selected = botFromLocation();
+      if (!selected) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("bot");
+        url.hash = "#/new";
+        window.history.replaceState(null, "", url);
+      }
+      setBot(selected ?? configuredBot(null));
+    };
+    read();
+    window.addEventListener("popstate", read);
+    return () => window.removeEventListener("popstate", read);
+  }, []);
+  const select = (id: string) => {
+    const next = configuredBot(id);
+    if (!next || next === bot) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("bot", next.id);
+    url.hash = "#/new";
+    window.history.pushState(null, "", url);
+    setBot(next);
+  };
+
+  return <BotSelectionContext.Provider value={bot ? { bot, select } : null}>
+    <GatewayApp key={bot?.id} bot={bot} />
+  </BotSelectionContext.Provider>;
+}
+
+function GatewayApp({ bot }: { bot?: BotConfig }) {
   const { t } = useTranslation();
-  const { state, bootstrapWithSecret, changeModelName, logout, restartEngine } = useLocalGateway(prefetchChat);
+  const scope = bot ? botStorageScope(bot) : undefined;
+  const prefetch = useCallback(() => prefetchChat(scope), [scope]);
+  const { state, bootstrapWithSecret, changeModelName, logout, restartEngine, retry } = useLocalGateway(prefetch, bot);
+  const withBotAccess = (content: ReactNode) => bot ? <BotAccess>{content}</BotAccess> : content;
 
   if (state.status === "loading") {
-    return <StartupShell />;
+    return withBotAccess(<StartupShell />);
   }
   if (state.status === "auth") {
-    return <AuthForm onSecret={bootstrapWithSecret} />;
+    return withBotAccess(<AuthForm onSecret={bootstrapWithSecret} />);
   }
   if (state.status === "error") {
-    return (
+    return withBotAccess(
       <div className="flex h-full w-full items-center justify-center px-4 text-center">
         <div className="flex max-w-md flex-col items-center gap-3">
-          <p className="text-lg font-semibold">{t("app.error.title")}</p>
-          <p className="text-sm text-muted-foreground">{state.message}</p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-lg font-semibold">{t(state.compatibility ? `remote.compatibility.${state.compatibility}` : "app.error.title")}</p>
+          <p className="text-sm text-muted-foreground">{state.compatibility ? t(`remote.compatibility.${state.compatibility}Hint`) : state.message}</p>
+          {!state.compatibility && <p className="text-xs text-muted-foreground">
             {t("app.error.gatewayHint")}
-          </p>
+          </p>}
+          {bot && <Button variant="outline" onClick={retry}>{t("common.retry")}</Button>}
         </div>
       </div>
     );
   }
 
+  const shell = <ToastProvider><AutomationDeletionProvider><Shell
+    runtimeSurface={state.runtimeSurface}
+    onModelNameChange={changeModelName}
+    onLogout={logout}
+    onNativeEngineRestart={restartEngine}
+  /></AutomationDeletionProvider></ToastProvider>;
   return (
     <ClientProvider
       client={state.client}
@@ -416,13 +481,8 @@ export default function App() {
       webuiCapabilities={state.webuiCapabilities}
       allowUpdateFlow={state.runtimeSurface !== "native"}
     >
-      <BrowserNotifications client={state.client} />
-      <BackgroundProvider><RemoteInstances><ToastProvider><AutomationDeletionProvider><Shell
-        runtimeSurface={state.runtimeSurface}
-        onModelNameChange={changeModelName}
-        onLogout={logout}
-        onNativeEngineRestart={restartEngine}
-      /></AutomationDeletionProvider></ToastProvider></RemoteInstances></BackgroundProvider>
+      <BrowserNotifications client={state.client} botId={bot?.id} />
+      <BackgroundProvider>{bot ? shell : <RemoteInstances>{shell}</RemoteInstances>}</BackgroundProvider>
     </ClientProvider>
   );
 }
@@ -439,6 +499,7 @@ function Shell({
   onNativeEngineRestart: () => Promise<string>;
 }) {
   const { t, i18n } = useTranslation();
+  const bot = useContext(BotSelectionContext)?.bot;
   const showToast = useToast()!; // App always renders Shell inside ToastProvider.
   const remoteConnections = useRemoteConnections();
   const versionCheck = useVersionCheck();
@@ -464,9 +525,10 @@ function Shell({
   const remoteConnectionsRef = useRef(remoteConnections);
   remoteConnectionsRef.current = remoteConnections;
   const { client, getToken } = useClient();
+  const gatewayScope = client.gateway?.scope;
   useReconnectRuns(client, getToken);
   const initialRouteRef = useRef<ShellRoute | null>(null);
-  if (!initialRouteRef.current) initialRouteRef.current = readShellRoute();
+  if (!initialRouteRef.current) initialRouteRef.current = readShellRoute(gatewayScope);
   const [includeArchived, setIncludeArchived] = useState(
     () => initialRouteRef.current!.view === "overview",
   );
@@ -561,7 +623,7 @@ function Shell({
   const restartStartedAtRef = useRef(0);
   const [isRestarting, setIsRestarting] = useState(false);
   const [runningChatIds, setRunningChatIds] = useState<Set<string>>(() => new Set());
-  const [updatedChatIds, setUpdatedChatIds] = useState<Set<string>>(readSessionUpdateChatIds);
+  const [updatedChatIds, setUpdatedChatIds] = useState<Set<string>>(() => readSessionUpdateChatIds(gatewayScope));
   const [workspaces, setWorkspaces] = useState<WorkspacesPayload | null>(null);
   const { skills, loading: skillsLoading, error: skillsError } = useSkills(getToken);
   const [settingsSnapshot, setSettingsSnapshot] = useState<SettingsPayload | null>(null);
@@ -611,8 +673,8 @@ function Shell({
   const visibleChatIdsRef = useRef<ReadonlySet<string>>(new Set());
   const pendingCreatedSessionKeyRef = useRef<string | null>(null);
   const temporarySessionsRef = useRef<Record<string, ChatSummary>>({});
-  const effectiveRuntimeSurface =
-    settingsSnapshot?.surface ?? settingsSnapshot?.runtime_surface ?? runtimeSurface;
+  const effectiveRuntimeSurface = bot ? "browser"
+    : settingsSnapshot?.surface ?? settingsSnapshot?.runtime_surface ?? runtimeSurface;
   const showHostChrome = isNativeRuntime(effectiveRuntimeSurface);
   const activeTemporarySession = activeKey ? temporarySessions[activeKey] ?? null : null;
   const temporaryChatId = activeTemporarySession?.chatId ?? null;
@@ -635,7 +697,7 @@ function Shell({
   // Pane shells can unmount during navigation. Keep replay state for this app
   // session, pinning temporary chats because they cannot reload disk history.
   const retainedTemporaryChatIdsRef = useRef(new Set<string>());
-  const [draftStore] = useState(() => new ComposerDraftStore());
+  const [draftStore] = useState(() => new ComposerDraftStore(gatewayScope));
   const [filePreviewStore] = useState(() => new FilePreviewStore());
   const [threadMessageCache] = useState(() => new ThreadMessageCache(
     (key) => retainedTemporaryChatIdsRef.current.has(key),
@@ -663,6 +725,7 @@ function Shell({
   const [composerFocusTarget, setComposerFocusTarget] = useState<string | null>();
   const consumeComposerFocus = useCallback(() => setComposerFocusTarget(undefined), []);
   const commitNavigation = useCallback((route: ShellRoute, options?: NavigationOptions) => {
+    if (client.gateway?.signal.aborted) return;
     setSearchDestination(options?.searchTarget && route.activeKey ? { key: route.activeKey, target: { ...options.searchTarget } } : null);
     setComposerFocusTarget(options?.focusComposer ? route.activeKey : undefined);
     creationNavigation.current++;
@@ -678,7 +741,7 @@ function Shell({
       ...route,
       temporary: route.temporary || Boolean(route.activeKey && temporarySessionsRef.current[route.activeKey]),
     }, options?.replace);
-  }, [recordRouteView]);
+  }, [client, recordRouteView]);
   const changesVisibleSession = useCallback((current: ShellRoute, next: ShellRoute) => {
     if (current.view !== "chat" || next.view !== "chat" || current.activeKey === next.activeKey) return false;
     if (mobileWorkbench || !current.activeKey || !next.activeKey) return true;
@@ -715,15 +778,17 @@ function Shell({
 
   useEffect(() => {
     const applyRoute = () => {
+      if (bot && botFromLocation() !== bot) return;
       setSearchDestination(null);
       creationNavigation.current++;
-      const route = readShellRoute();
+      const route = readShellRoute(gatewayScope);
       setPendingLanding(Boolean(route.landing));
       if (route.view === "remote") setSessionSearchOpen(false);
       const current = currentShellRouteRef.current;
       if (changesSettingsSurface(current, route) && settingsExitGuardRef.current) {
         writeShellRoute(current, true);
         settingsExitGuardRef.current(() => {
+          if (client.gateway?.signal.aborted) return;
           recordRouteView(route);
           setActiveKey(route.activeKey);
           setView(route.view);
@@ -754,7 +819,7 @@ function Shell({
       window.removeEventListener("hashchange", applyRoute);
       window.removeEventListener("popstate", applyRoute);
     };
-  }, [recordRouteView, shellTransitionFor]);
+  }, [bot, client, gatewayScope, recordRouteView, shellTransitionFor]);
 
   useEffect(() => {
     temporarySessionsRef.current = temporarySessions;
@@ -815,8 +880,8 @@ function Shell({
   }, [client, getToken, settingsOwnsSnapshot]);
 
   useEffect(() => {
-    writeSessionUpdateChatIds(updatedChatIds);
-  }, [updatedChatIds]);
+    writeSessionUpdateChatIds(updatedChatIds, gatewayScope);
+  }, [updatedChatIds, gatewayScope]);
 
   useEffect(() => client.onReady(() => invalidateToolsCatalog(client)), [client]);
 
@@ -954,7 +1019,7 @@ function Shell({
       pendingCreatedSessionKeyRef.current = null;
     }
     if (!activeKey) return;
-    const currentRoute = readShellRoute();
+    const currentRoute = readShellRoute(gatewayScope);
     if (temporarySessions[activeKey]) return;
     if (currentRoute.temporary) {
       navigate(currentRoute.view === "chat" ? defaultShellRoute() : {
@@ -975,7 +1040,7 @@ function Shell({
           },
       { replace: true },
     );
-  }, [activeKey, catalogLoaded, loading, navigate, sessions, temporarySessions, topicSessions]);
+  }, [activeKey, catalogLoaded, gatewayScope, loading, navigate, sessions, temporarySessions, topicSessions]);
 
   const recordThreadUpdate = useCallback((chatId: string) => {
     if (temporarySessionsRef.current[`websocket:${chatId}`]) return;
@@ -994,7 +1059,7 @@ function Shell({
         const key = client.sessionKeyForChat(chatId);
         if (key) {
           threadMessageCache.delete(key);
-          if (scope === "thread") webuiThreadCache.delete(key);
+          if (scope === "thread") webuiThreadCacheFor(client).delete(key);
         }
       }
       if (scope === "thread" || scope === "history_invalidated") recordThreadUpdate(chatId);
@@ -1676,14 +1741,14 @@ function Shell({
     restartSawDisconnectRef.current = false;
     restartStartedAtRef.current = Date.now();
     setIsRestarting(true);
-    rememberRestartRoute();
+    rememberRestartRoute(gatewayScope);
     try {
-      window.localStorage.setItem(RESTART_STARTED_KEY, String(restartStartedAtRef.current));
+      window.localStorage.setItem(gatewayStorageKey(RESTART_STARTED_KEY, gatewayScope), String(restartStartedAtRef.current));
     } catch {
       // ignore storage errors
     }
     void client.sendSystemCommand(chatId, "/restart").catch(() => {});
-  }, [activeSession, client]);
+  }, [activeSession, client, gatewayScope]);
 
   useEffect(() => {
     return client.onRuntimeModelUpdate((modelName) => {
@@ -1729,7 +1794,7 @@ function Shell({
       filePreviewStore.clear();
       const currentTemps = temporarySessionsRef.current;
       if (Object.keys(currentTemps).length === 0) return;
-      const route = readShellRoute();
+      const route = readShellRoute(gatewayScope);
       const viewedKey = route.temporary && route.activeKey && currentTemps[route.activeKey]
         ? route.activeKey
         : null;
@@ -1756,7 +1821,7 @@ function Shell({
       setTemporarySessions({});
       setDisconnectedTemporaryKeys((current) => current.size > 0 ? new Set() : current);
     });
-  }, [client, filePreviewStore, showToast, t]);
+  }, [client, filePreviewStore, gatewayScope, showToast, t]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1777,7 +1842,7 @@ function Shell({
       // Another tab can consume the reload marker before this tab reconnects.
       const startedAt = restartStartedAtRef.current || (() => {
         try {
-          return Number(window.localStorage.getItem(RESTART_STARTED_KEY) ?? "0");
+          return Number(window.localStorage.getItem(gatewayStorageKey(RESTART_STARTED_KEY, gatewayScope)) ?? "0");
         } catch {
           return 0;
         }
@@ -1791,8 +1856,8 @@ function Shell({
       const elapsedMs = Date.now() - startedAt;
       if (!restartSawDisconnectRef.current && elapsedMs < 1500) return;
       try {
-        window.localStorage.removeItem(RESTART_STARTED_KEY);
-        window.localStorage.removeItem(RESTART_ROUTE_KEY);
+        window.localStorage.removeItem(gatewayStorageKey(RESTART_STARTED_KEY, gatewayScope));
+        window.localStorage.removeItem(gatewayStorageKey(RESTART_ROUTE_KEY, gatewayScope));
       } catch {
         // ignore storage errors
       }
@@ -1807,7 +1872,7 @@ function Shell({
       unsubscribe();
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
     };
-  }, [client, getToken, showToast, t]);
+  }, [client, gatewayScope, getToken, showToast, t]);
 
   const onTurnEnd = useDeferredTitleRefresh(
     temporaryChatActive ? null : activePaneSession,
@@ -2112,7 +2177,7 @@ function Shell({
   });
 
   function navigateForArchive(keys: string[]) {
-    const route = readShellRoute();
+    const route = readShellRoute(gatewayScope);
     if (!localActive || managingConnections || route.view !== "chat" || !route.activeKey || !keys.includes(route.activeKey)) return;
     const sibling = activeTabState?.paneKeys.find(key => !keys.includes(key) && !archivedPaneKeys.has(key) && sessionsByKey.has(key));
     const projectId = sessionIntelligence.byKey.get(route.activeKey)?.project.id;

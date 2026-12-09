@@ -8,6 +8,7 @@ import { initializeI18n } from "./i18n";
 import { prefetchInitialBootstrap } from "./lib/bootstrap-prefetch";
 import { installFocusModality } from "./lib/focus-modality";
 import { initializePairReturn } from "./lib/remote-pair-return";
+import { webuiPath } from "./lib/webui-path";
 
 // `crypto.randomUUID` is only defined in secure contexts (HTTPS or localhost).
 // LAN access over plain HTTP leaves it undefined, which crashes components that
@@ -58,7 +59,7 @@ void renderWebui(root);
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
     navigator.serviceWorker
-      .register("/sw.js", {
+      .register(webuiPath("sw.js"), {
         updateViaCache: "none",
       })
       .catch(() => {

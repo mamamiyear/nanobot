@@ -1,3 +1,4 @@
+import type { GatewayAuth } from "@/lib/http";
 import { ClearSearch, SearchSummary } from "@/components/ui/search";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RotateCcw, ShieldCheck, X } from "@/icons";
@@ -25,7 +26,7 @@ export function ChannelsSettings({
   error, restartReasons, onAction, onFeaturesUpdate, onDismissStatus,
   onRestart, isRestarting, onConfigureMcp, onBeforeCloseChange,
 }: {
-  token: string;
+  token: GatewayAuth;
   nanobotFeatures: NanobotFeaturesPayload | null;
   loading: boolean;
   actionKey: string | null;

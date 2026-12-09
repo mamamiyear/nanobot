@@ -2,8 +2,9 @@
 // background tabs, independently of browser notification permissions.
 
 import { readLocalPreferences } from "@/lib/local-preferences";
+import { webuiPath } from "@/lib/webui-path";
 
-export const TURN_COMPLETE_SOUND_PATH = "/notification.wav";
+export const TURN_COMPLETE_SOUND_PATH = webuiPath("notification.wav");
 
 let audio: HTMLAudioElement | null = null;
 

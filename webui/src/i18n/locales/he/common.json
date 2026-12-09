@@ -413,6 +413,7 @@
     "disconnectedPlaceholder": "החיבור נותק. העתק את התוכן הדרוש או סגור את הצ'אט הזמני הזה."
   },
   "sidebar": {
+    "selectBot": "מעבר לבוט אחר ({{name}})",
     "newChat": "נושא חדש",
     "searchAria": "חיפוש",
     "searchPlaceholder": "חיפוש בתוכן שנטען",

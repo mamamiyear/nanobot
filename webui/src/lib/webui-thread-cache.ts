@@ -2,6 +2,7 @@ import { MemoryLruCache } from "./memory-lru-cache";
 import { parseWebuiThreadPayload } from "./api";
 import { readReloadCache, removeReloadCache, writeReloadCache } from "./reload-cache";
 import type { ContextGraph, WebuiThreadPersistedPayload } from "./types";
+import type { NanobotClient } from "./nanobot-client";
 
 /** Persist shared graph entities instead of expanding them in every replay frame. */
 function reloadPayload(body: WebuiThreadPersistedPayload): unknown {
@@ -62,14 +63,16 @@ export class WebuiThreadCache extends MemoryLruCache<WebuiThreadPersistedPayload
   constructor(
     maxBytes = 32 * 1024 * 1024,
     maxEntries = 12,
+    private readonly gateway?: NanobotClient["gateway"],
   ) {
     super(maxBytes, maxEntries);
   }
 
   override get(key: string): WebuiThreadPersistedPayload | undefined {
+    if (this.gateway?.signal.aborted) return undefined;
     const cached = super.get(key);
     if (cached) return cached;
-    const stored = readReloadCache("thread");
+    const stored = readReloadCache("thread", this.gateway?.scope);
     if (!stored || typeof stored !== "object" || !("key" in stored)
       || stored.key !== key || !("body" in stored)) return undefined;
     try {
@@ -77,14 +80,15 @@ export class WebuiThreadCache extends MemoryLruCache<WebuiThreadPersistedPayload
       this.set(key, body);
       return super.get(key);
     } catch {
-      removeReloadCache("thread");
+      removeReloadCache("thread", this.gateway?.scope);
       return undefined;
     }
   }
 
   override set(key: string, body: WebuiThreadPersistedPayload): void {
+    if (this.gateway?.signal.aborted) return;
     super.set(key, body);
-    if (super.get(key)) writeReloadCache("thread", { key, body: reloadPayload(body) });
+    if (super.get(key)) writeReloadCache("thread", { key, body: reloadPayload(body) }, this.gateway?.scope);
     for (const listener of this.listeners.get(key) ?? []) listener(body);
   }
 
@@ -99,17 +103,29 @@ export class WebuiThreadCache extends MemoryLruCache<WebuiThreadPersistedPayload
   }
 
   override delete(key: string): void {
+    if (this.gateway?.signal.aborted) return;
     super.delete(key);
-    const stored = readReloadCache("thread");
+    const stored = readReloadCache("thread", this.gateway?.scope);
     if (stored && typeof stored === "object" && "key" in stored && stored.key === key) {
-      removeReloadCache("thread");
+      removeReloadCache("thread", this.gateway?.scope);
     }
   }
 
   override clear(): void {
     super.clear();
-    removeReloadCache("thread");
+    removeReloadCache("thread", this.gateway?.scope);
   }
 }
 
 export const webuiThreadCache = new WebuiThreadCache();
+const gatewayCaches = new WeakMap<NanobotClient, WebuiThreadCache>();
+
+export function webuiThreadCacheFor(client: NanobotClient): WebuiThreadCache {
+  if (!client.gateway) return webuiThreadCache;
+  let cache = gatewayCaches.get(client);
+  if (!cache) {
+    cache = new WebuiThreadCache(undefined, undefined, client.gateway);
+    gatewayCaches.set(client, cache);
+  }
+  return cache;
+}

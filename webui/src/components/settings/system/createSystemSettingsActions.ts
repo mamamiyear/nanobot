@@ -1,4 +1,5 @@
 import { channelApplyIssue } from "@/components/settings/channels/channelApplyIssue";
+import type { GatewayAuth } from "@/lib/http";
 import type { TFunction } from "i18next";
 
 import type { AutomationAction } from "@/components/settings/system/AutomationsSettings";
@@ -66,7 +67,7 @@ interface SystemSettingsActionsOptions {
   state: SystemSettingsState;
   featureCatalog: NanobotFeatureInfo[];
   client: NanobotClient;
-  getToken: () => string;
+  getToken: () => GatewayAuth;
   t: TFunction;
   applyRestartState: (payload: Partial<RestartState>) => void;
   refreshAutomations: (showLoading?: boolean) => Promise<void>;

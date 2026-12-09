@@ -10,6 +10,7 @@ import { AnimatedPresencePanel, BlurMorph, useMotionAllowed } from "@/components
 import { HoverHint } from "@/components/ui/tooltip";
 import { enableBrowserNotifications, lastNotificationProblem, NOTIFICATION_STATUS_EVENT, notificationProblem, notificationWorkerProblem, showBrowserNotification, type NotificationResult } from "@/lib/browser-notifications";
 import type { LocalPreferences } from "@/lib/local-preferences";
+import { webuiEntryUrl } from "@/lib/webui-path";
 
 export function BrowserNotificationSettings({ localPrefs, onChangeLocalPrefs }: {
   localPrefs: LocalPreferences;
@@ -98,8 +99,10 @@ export function BrowserNotificationSettings({ localPrefs, onChangeLocalPrefs }: 
   async function test() {
     const id = ++operation.current;
     setBusy(true);
+    const url = webuiEntryUrl();
+    url.hash = "/settings?section=notifications";
     const result = await showBrowserNotification(t("settings.notifications.testBody"), {
-      key: `test:${crypto.randomUUID()}`, url: `${window.location.origin}/#/settings?section=notifications`, test: true,
+      key: `test:${crypto.randomUUID()}`, url: url.href, test: true,
     });
     if (id !== operation.current) return;
     setBusy(false);

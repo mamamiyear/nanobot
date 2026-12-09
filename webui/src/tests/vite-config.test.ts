@@ -2,14 +2,48 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { gunzipSync } from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { rollup } from "rollup";
+import { resolveConfig } from "vite";
 
 import webuiConfig, {
   entryLazyFeatureImports,
   gzipWebuiAssets,
   webuiManualChunk,
 } from "../../vite.config";
+
+describe("built-in Bot configuration", () => {
+  const bot = { id: "main", name: "Main Bot", apiBaseUrl: "https://gw.example/" };
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    ["", "VITE_NANOBOT_BOTS must be valid JSON"],
+    [JSON.stringify({ default: "main", bots: [] }), "VITE_NANOBOT_BOTS.bots"],
+    [JSON.stringify({ default: "main", bots: [bot, bot] }), "VITE_NANOBOT_BOTS.bots[1].id"],
+    [JSON.stringify({ default: "main", bots: [{ ...bot, name: " " }] }), "VITE_NANOBOT_BOTS.bots[0].name"],
+    [JSON.stringify({ default: "main", bots: [{ ...bot, apiBaseUrl: "/api" }] }), "VITE_NANOBOT_BOTS.bots[0].apiBaseUrl"],
+    [JSON.stringify({ default: "main", bots: [{ ...bot, apiBaseUrl: "https://user:password@gw.example" }] }), "VITE_NANOBOT_BOTS.bots[0].apiBaseUrl"],
+    [JSON.stringify({ default: "main", bots: [{ ...bot, token: "secret" }] }), "VITE_NANOBOT_BOTS.bots[0].token"],
+    [JSON.stringify({ default: "missing", bots: [bot] }), "VITE_NANOBOT_BOTS.default"],
+  ])("blocks build configuration for %s", (raw, field) => {
+    vi.stubEnv("VITE_NANOBOT_BOTS", raw);
+    expect(() => webuiConfig({ command: "build", mode: "production" })).toThrow(field);
+  });
+
+  it("rejects an invalid list while Vite resolves the production build", async () => {
+    vi.stubEnv("VITE_NANOBOT_BOTS", "{broken");
+    await expect(resolveConfig({}, "build", "production")).rejects.toThrow("VITE_NANOBOT_BOTS must be valid JSON");
+  });
+
+  it("leaves the Bot list absent and keeps the proxy when the variable is unset", () => {
+    vi.stubEnv("VITE_NANOBOT_BOTS", undefined);
+    vi.stubEnv("NANOBOT_API_URL", "http://127.0.0.1:9999");
+    const config = webuiConfig({ command: "serve", mode: "test" });
+    expect(config.define?.__NANOBOT_BOTS__).toBe("null");
+    expect(config.server?.proxy?.["/webui"]).toEqual({ target: "http://127.0.0.1:9999", changeOrigin: true });
+  });
+});
 
 describe("vite config", () => {
   it("pre-bundles overlay and diagram worker deps and guards entry lazy feature imports", () => {

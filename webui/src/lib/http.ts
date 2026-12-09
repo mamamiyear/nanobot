@@ -7,6 +7,35 @@ export class RequestTimeoutError extends Error {
   }
 }
 
+/** Explicit Gateway credentials travel with their destination and connection lifetime. */
+export type GatewayAuth = string | Readonly<{
+  token: string;
+  baseUrl: string;
+  signal: AbortSignal;
+}>;
+
+export function gatewayBearer(auth: GatewayAuth): string {
+  return typeof auth === "string" ? auth : auth.token;
+}
+
+export async function fetchGateway(
+  path: string,
+  auth: GatewayAuth,
+  init: RequestInit & { headers?: Record<string, string> } = {},
+  timeoutMs?: number,
+): Promise<Response> {
+  const headers = { ...init.headers, Authorization: `Bearer ${gatewayBearer(auth)}` };
+  if (typeof auth === "string") {
+    return fetchWithTimeout(path, { ...init, headers, credentials: "same-origin" }, timeoutMs);
+  }
+  if (!path.startsWith("/api/")) throw new Error("Invalid Gateway API path");
+  const signal = init.signal ? AbortSignal.any([auth.signal, init.signal]) : auth.signal;
+  signal.throwIfAborted();
+  return fetchWithTimeout(`${auth.baseUrl}${path}`, {
+    ...init, headers, signal, credentials: "omit", redirect: "error",
+  }, timeoutMs);
+}
+
 export async function fetchWithTimeout(
   input: RequestInfo | URL,
   init: RequestInit = {},
@@ -20,21 +49,15 @@ export async function fetchWithTimeout(
     ? new AbortController()
     : null;
   const externalSignal = init.signal;
-  const abortFromExternal = () => controller?.abort();
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
-  if (controller && externalSignal) {
-    if (externalSignal.aborted) {
-      controller.abort();
-    } else {
-      externalSignal.addEventListener("abort", abortFromExternal, { once: true });
-    }
-  }
+  const signal = controller && externalSignal
+    ? AbortSignal.any([controller.signal, externalSignal]) : controller?.signal ?? externalSignal;
 
   try {
     const request = fetch(input, {
       ...init,
-      signal: controller?.signal ?? externalSignal,
+      signal,
     });
     const timeout = new Promise<Response>((_, reject) => {
       timeoutId = setTimeout(() => {
@@ -45,6 +68,5 @@ export async function fetchWithTimeout(
     return await Promise.race([request, timeout]);
   } finally {
     if (timeoutId !== undefined) clearTimeout(timeoutId);
-    externalSignal?.removeEventListener("abort", abortFromExternal);
   }
 }

@@ -273,7 +273,7 @@ The upload path accepts the existing image, document, and video MIME whitelist. 
 
 Update WebUI and TUI together with the gateway. Existing messages and attachments remain available without a history migration. Clients must use HTTP uploads; `media.data_url` message uploads are no longer accepted. Local previews and the separate audio transcription protocol are unchanged.
 
-Reverse proxies must forward `POST /api/attachments` (including its authorization header) to the gateway and permit the configured file sizes. Same-origin browser uploads include origin cookies for edge authentication; cross-origin uploads do not send cookies. Do not enable public CORS for this capability endpoint.
+Reverse proxies must forward `POST /api/attachments` with its authorization header and permit the configured file sizes. A separately hosted WebUI uses the Gateway’s exact Origin allowlist for `OPTIONS` and `POST`, along with the live connection’s upload capability. See [static WebUI deployment](guides/deploy-static-webui.md).
 
 For a remote host opened through the local WebUI, update the local installation and the remote gateway together to use binary attachments. An older host's text chats and HTTP reads remain available.
 
@@ -290,6 +290,7 @@ All fields go under `channels.websocket` in `config.json`. Unrecognized options 
 | `port` | int | `8765` | Listen port. |
 | `path` | string | `"/"` | WebSocket upgrade path. Trailing slashes are normalized (root `/` is preserved). |
 | `publicWsUrl` | string | `""` | Exact public `ws://` or `wss://` endpoint returned by `/webui/bootstrap`. Set this when a reverse proxy forwards requests with an origin `Host` header (for example, `wss://claw.example.com/`); its path must match `path`. |
+| `webuiAllowedOrigins` | string list | `[]` | Exact browser origins allowed to access WebUI HTTP endpoints. List `scheme://host[:port]` for each separately hosted WebUI. Gateway authentication still applies. |
 | `maxMessageBytes` | int | `37748736` | Maximum inbound WebSocket frame size in bytes (1 KB – 40 MB). The existing 36 MB default is retained. HTTP binary attachments do not count toward this limit; a legacy 1 MB setting no longer prevents larger attachments from being sent. |
 
 ### Authentication

@@ -11,7 +11,7 @@ import re
 import time
 from dataclasses import dataclass
 from typing import Any, cast
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlparse, urlsplit
 
 from aiohttp import web
 from websockets.datastructures import Headers
@@ -312,6 +312,13 @@ def is_local_browser_request(connection: Any, headers: Any) -> bool:
     host = case_insensitive_header(headers, "Host")
     if not is_loopback_host(host):
         return False
+    origin = case_insensitive_header(headers, "Origin")
+    if origin:
+        try:
+            if not is_loopback_host(urlsplit(origin).hostname or ""):
+                return False
+        except ValueError:
+            return False
     return _all_forwarded_values_are_loopback(headers)
 
 

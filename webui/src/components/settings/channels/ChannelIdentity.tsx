@@ -21,6 +21,7 @@ import { useLogoFallback } from "@/hooks/useLogoFallback";
 import { normalizeLocale } from "@/i18n/config";
 import type { ChannelRuntimeStatus, NanobotFeatureInfo } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { webuiPath } from "@/lib/webui-path";
 
 export const CHANNEL_SETUP_PANEL_CLASS_NAME =
   "min-h-full rounded-panel bg-settings-surface p-6";
@@ -154,7 +155,7 @@ export function ChannelLogo({
   const initials = presentation?.initials ?? feature.display_name.slice(0, 2).toUpperCase();
   const Icon = presentation?.icon;
   const brandLogoUrl = presentation?.logoUrl;
-  const { logoUrl, logoLoaded, onLogoError, onLogoLoad } = useLogoFallback(brandLogoUrl ? [brandLogoUrl] : undefined);
+  const { logoUrl, logoLoaded, onLogoError, onLogoLoad } = useLogoFallback(brandLogoUrl ? [webuiPath(brandLogoUrl)] : undefined);
   const showLogo = showBrandLogos && Boolean(logoUrl);
   const showLoadedLogo = showLogo && logoLoaded;
 

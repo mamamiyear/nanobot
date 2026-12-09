@@ -55,7 +55,7 @@ interface LoadedSw {
   fire: (type: string, event?: Record<string, unknown>) => Promise<void>;
 }
 
-function loadSw(noticeStore = new FakeCacheStore()): LoadedSw {
+function loadSw(noticeStore = new FakeCacheStore(), directory = "/"): LoadedSw {
   const listeners = new Map<string, Array<(event: Record<string, unknown>) => void>>();
   const skipWaitingMock = vi.fn();
   const claimMock = vi.fn();
@@ -63,7 +63,7 @@ function loadSw(noticeStore = new FakeCacheStore()): LoadedSw {
   const matchClients = vi.fn().mockResolvedValue([]);
   const openWindow = vi.fn().mockResolvedValue(null);
   const self = {
-    location: { origin: ORIGIN },
+    location: new URL(`${ORIGIN}${directory}sw.js`),
     skipWaiting: skipWaitingMock,
     clients: { claim: claimMock, matchAll: matchClients, openWindow },
     registration: { showNotification },
@@ -73,10 +73,13 @@ function loadSw(noticeStore = new FakeCacheStore()): LoadedSw {
   };
   const store = new FakeCacheStore();
   const iconStore = new FakeCacheStore();
+  const namespace = directory === "/" ? "nanobot" : `nanobot@${encodeURIComponent(directory)}`;
+  const appCache = `${namespace}-static-v2`;
+  const appIconCache = `${namespace}-icons-v1`;
   const stores = new Map<string, FakeCacheStore>([
-    [CACHE_NAME, store],
-    [ICON_CACHE_NAME, iconStore],
-    ["nanobot-notification-receipts-v1", noticeStore],
+    [appCache, store],
+    [appIconCache, iconStore],
+    [`${namespace}-notification-receipts-v1`, noticeStore],
   ]);
   const deletedCacheNames: string[] = [];
   const caches = {
@@ -87,20 +90,24 @@ function loadSw(noticeStore = new FakeCacheStore()): LoadedSw {
       stores.set(name, created);
       return created;
     }),
-    match: vi.fn(async (input: Request | string) => {
+    match: vi.fn(async (input: Request | string, options?: { cacheName?: string }) => {
+      if (options?.cacheName) return stores.get(options.cacheName)?.match(input);
       for (const cache of stores.values()) {
         const response = await cache.match(input);
         if (response) return response;
       }
       return undefined;
     }),
-    keys: vi.fn(async () => [
+    keys: vi.fn(async () => [...new Set([
       CACHE_NAME,
       ICON_CACHE_NAME,
       "nanobot-static-v1",
       "nanobot-icons-v0",
+      appCache,
+      appIconCache,
+      `${namespace}-static-v1`,
       "other-app-cache",
-    ]),
+    ])]),
     delete: vi.fn(async (name: string) => {
       deletedCacheNames.push(name);
       stores.delete(name);
@@ -182,7 +189,7 @@ describe("browser notification worker", () => {
     expect(await send(recoverSw)).toHaveBeenCalledWith("submitted");
 
     const visibleSw = loadSw();
-    visibleSw.matchClients.mockResolvedValue([{ visibilityState: "visible" }]);
+    visibleSw.matchClients.mockResolvedValue([{ visibilityState: "visible", url: `${ORIGIN}/` }]);
     expect(await send(visibleSw)).toHaveBeenCalledWith("skipped");
     expect(visibleSw.showNotification).not.toHaveBeenCalled();
     expect(await send(visibleSw, { key: "test-1", test: true })).toHaveBeenCalledWith("submitted");
@@ -310,6 +317,36 @@ describe("service worker", () => {
     expect(sw.store.entries.has(`${ORIGIN}/assets/lazy-v2.js`)).toBe(true);
     expect(sw.store.entries.has(`${ORIGIN}/assets/index-v1.js`)).toBe(false);
     expect(sw.store.entries.has(`${ORIGIN}/assets/index-v1.css`)).toBe(false);
+  });
+
+  it("keeps a prefixed build's shell and lazy assets in its own cache", async () => {
+    const directory = "/nanobot/";
+    const sw = loadSw(undefined, directory);
+    const prefix = `${ORIGIN}${directory}`;
+    const html = readFileSync(resolve(process.cwd(), "index.html"), "utf8");
+    const manifest = new DOMParser().parseFromString(html, "text/html").querySelector('link[rel="manifest"]')!.getAttribute("href")!;
+    await sw.fire("install");
+
+    expect([...sw.store.entries.keys()]).toEqual([
+      `${prefix}index.html`, new URL(manifest.slice(1), prefix).href, `${prefix}asset-manifest.json`,
+    ]);
+    await sw.store.put(`${prefix}index.html`, indexHtml([`${directory}assets/index.js`]));
+    await sw.store.put(`${prefix}asset-manifest.json`, Response.json({
+      "src/main.tsx": { file: "assets/index.js" },
+      "src/lazy.tsx": { file: "assets/lazy.js" },
+    }));
+    await sw.store.put(`${prefix}assets/lazy.js`, new Response("lazy"));
+    await sw.fire("activate");
+
+    expect(sw.deletedCacheNames).toEqual(["nanobot@%2Fnanobot%2F-static-v1"]);
+    const outside = fetchEvent(`${ORIGIN}/assets/lazy.js`);
+    await sw.fire("fetch", outside.event);
+    expect(outside.respondWith).not.toHaveBeenCalled();
+    const cached = fetchEvent(`${prefix}assets/lazy.js`);
+    await sw.fire("fetch", cached.event);
+    const response = await cached.respondWith.mock.calls[0][0] as Response;
+    expect(await response.text()).toBe("lazy");
+    expect(sw.fetchMock).not.toHaveBeenCalled();
   });
 
   it("ignores dynamic endpoints, non-GET/cross-origin requests, referrerless icons, and arbitrary remote images", async () => {

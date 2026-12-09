@@ -17,6 +17,7 @@ const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export interface ImageViewportProps {
   src: string;
+  crossOrigin?: "anonymous";
   alt: string;
   /** Styles for the bounded viewport; controls are a separate sibling. */
   className?: string;
@@ -30,6 +31,7 @@ export interface ImageViewportProps {
 /** Image-local gestures and controls. Provide viewport dimensions and remount per image. */
 export function ImageViewport({
   src,
+  crossOrigin,
   alt,
   className,
   imageClassName,
@@ -143,7 +145,7 @@ export function ImageViewport({
         event.preventDefault();
         event.stopPropagation();
       }}>
-      <img ref={image} src={src} alt={alt} decoding="async" draggable={false} onLoad={() => apply(viewRef.current)}
+      <img ref={image} src={src} crossOrigin={crossOrigin} alt={alt} decoding="async" draggable={false} onLoad={() => apply(viewRef.current)}
         className={cn(
           "max-h-full max-w-full select-none object-contain",
           !dragging && "transition-transform duration-200 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",

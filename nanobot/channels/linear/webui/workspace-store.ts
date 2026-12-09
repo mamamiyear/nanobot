@@ -71,9 +71,9 @@ class LinearWorkspaceStore {
   }
 }
 
-const caches = new WeakMap<WebUIMutationTransport, { token: string; stores: Map<string, LinearWorkspaceStore> }>();
+const caches = new WeakMap<WebUIMutationTransport, { token: GatewayAuth; stores: Map<string, LinearWorkspaceStore> }>();
 
-export function linearWorkspaceStore(client: WebUIMutationTransport, token: string, configScope: string) {
+export function linearWorkspaceStore(client: WebUIMutationTransport, token: GatewayAuth, configScope: string) {
   let cache = caches.get(client);
   if (!cache || cache.token !== token) {
     cache = { token, stores: new Map() };
@@ -91,3 +91,4 @@ export function linearWorkspaceStore(client: WebUIMutationTransport, token: stri
   }
   return store;
 }
+import type { GatewayAuth } from "@/lib/http";

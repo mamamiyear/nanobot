@@ -60,12 +60,13 @@ import type {
   WebuiThreadTraceDetailPayload,
   WorkspaceScopePayload,
 } from "./types";
-import { fetchWithTimeout, RequestTimeoutError } from "./http";
+import { fetchGateway, gatewayBearer, RequestTimeoutError, type GatewayAuth } from "./http";
 import { normalizeSessionHandle } from "./session-handle";
 import { collectHistoryMatches, type HistorySearchHit, type HistorySearchPage } from "./history-search";
 import { isChannelChatAlias, isSessionKey } from "./session-identity";
 import { isSubagentTask } from "./subagent-tasks";
 
+const API_READ_TIMEOUT_MS = 20_000;
 const API_MUTATION_TIMEOUT_MS = 20_000;
 const PACKAGE_MUTATION_TIMEOUT_MS = 150_000;
 const SLASH_COMMAND_LIFECYCLES = new Set<SlashCommandLifecycle>([
@@ -106,22 +107,11 @@ export interface WebUIMutationTransport {
 
 async function request<T>(
   url: string,
-  token: string,
-  init?: RequestInit,
+  token: GatewayAuth,
+  init?: Parameters<typeof fetchGateway>[2],
   timeoutMs?: number,
 ): Promise<T> {
-  const res = await fetchWithTimeout(
-    url,
-    {
-      ...(init ?? {}),
-      headers: {
-        ...(init?.headers ?? {}),
-        Authorization: `Bearer ${token}`,
-      },
-      credentials: "same-origin",
-    },
-    timeoutMs,
-  );
+  const res = await fetchGateway(url, token, init, timeoutMs);
   if (!res.ok) {
     const text = typeof res.text === "function" ? (await res.text()).trim() : "";
     let message = text;
@@ -153,7 +143,7 @@ async function request<T>(
 }
 
 function readEndpoint<T>(path: string) {
-  return (token: string, base = "") => request<T>(`${base}${path}`, token);
+  return (token: GatewayAuth, base = "") => request<T>(`${base}${path}`, token);
 }
 
 async function mutation<T>(
@@ -193,7 +183,7 @@ function compactMcpValues(values: Record<string, unknown>): Record<string, unkno
 export { HISTORY_SEARCH_LIMIT, type HistorySearchHit, type SearchMessageTarget } from "./history-search";
 
 export function searchSessionHistory(
-  token: string, query: string, chatIds: string[], signal: AbortSignal,
+  token: GatewayAuth, query: string, chatIds: string[], signal: AbortSignal,
   onProgress?: (matches: readonly HistorySearchHit[]) => void,
 ) {
   return collectHistoryMatches(chatIds, signal, batch => request<HistorySearchPage>("/api/session-search", token, {
@@ -202,7 +192,7 @@ export function searchSessionHistory(
   }), onProgress);
 }
 
-export async function fetchWorkbenchKeys(token: string): Promise<string[]> {
+export async function fetchWorkbenchKeys(token: GatewayAuth): Promise<string[]> {
   const { keys } = await request<{ keys: unknown }>("/api/sessions?view=workbench-keys", token);
   if (!Array.isArray(keys) || !keys.every((key): key is string => typeof key === "string")) {
     throw new Error("Invalid workbench key list");
@@ -211,7 +201,7 @@ export async function fetchWorkbenchKeys(token: string): Promise<string[]> {
 }
 
 export async function listSessions(
-  token: string,
+  token: GatewayAuth,
   archived?: boolean,
 ): Promise<ChatSummary[]> {
   type Row = {
@@ -553,7 +543,7 @@ function parseWebuiThreadTraceDetailPayload(value: unknown): WebuiThreadTraceDet
 }
 
 export async function fetchWebuiThread(
-  token: string,
+  token: GatewayAuth,
   key: string,
   optionsOrBase?: FetchWebuiThreadOptions | string,
   base: string = "",
@@ -570,11 +560,10 @@ export async function fetchWebuiThread(
   const query = params.toString();
   const suffix = query ? `?${query}` : "";
   const url = `${resolvedBase}/api/sessions/${encodeURIComponent(key)}/webui-thread${suffix}`;
-  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  const headers: Record<string, string> = {};
   if (options?.revision) headers["If-None-Match"] = `"${options.revision}"`;
-  const res = await fetchWithTimeout(url, {
+  const res = await fetchGateway(url, token, {
     headers,
-    credentials: "same-origin",
     cache: "no-store",
     signal: options?.signal,
   });
@@ -584,12 +573,12 @@ export async function fetchWebuiThread(
   return parseWebuiThreadPayload(await res.json());
 }
 
-export async function fetchPromptIndex(token: string, key: string, signal: AbortSignal, cached?: PromptIndex): Promise<PromptIndex> {
-  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+export async function fetchPromptIndex(token: GatewayAuth, key: string, signal: AbortSignal, cached?: PromptIndex): Promise<PromptIndex> {
+  const headers: Record<string, string> = {};
   const query = cached?.revision ? `?since=${encodeURIComponent(cached.revision)}` : "";
   if (cached?.revision) headers["If-None-Match"] = `"${cached.revision}"`;
-  const res = await fetchWithTimeout(`/api/sessions/${encodeURIComponent(key)}/webui-thread/prompts${query}`, {
-    headers, credentials: "same-origin", cache: "no-store", signal,
+  const res = await fetchGateway(`/api/sessions/${encodeURIComponent(key)}/webui-thread/prompts${query}`, token, {
+    headers, cache: "no-store", signal,
   });
   if (res.status === 304 && cached) return cached;
   if (!res.ok) throw new ApiError(res.status, `HTTP ${res.status}`);
@@ -614,16 +603,14 @@ export async function fetchPromptIndex(token: string, key: string, signal: Abort
 }
 
 export async function fetchWebuiThreadTraceDetail(
-  token: string,
+  token: GatewayAuth,
   key: string,
   ref: string,
   base: string = "",
 ): Promise<WebuiThreadTraceDetailPayload> {
   const query = new URLSearchParams({ ref });
   const url = `${base}/api/sessions/${encodeURIComponent(key)}/webui-thread/trace-detail?${query}`;
-  const res = await fetchWithTimeout(url, {
-    headers: { Authorization: `Bearer ${token}` },
-    credentials: "same-origin",
+  const res = await fetchGateway(url, token, {
     cache: "no-store",
   });
   if (!res.ok) throw new ApiError(res.status, `HTTP ${res.status}`);
@@ -637,7 +624,7 @@ export interface LinkPreviewData {
   image: string | null;
 }
 
-export function fetchLinkPreview(token: string, url: string): Promise<LinkPreviewData | null> {
+export function fetchLinkPreview(token: GatewayAuth, url: string): Promise<LinkPreviewData | null> {
   return request("/api/link-preview", token, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -647,7 +634,7 @@ export function fetchLinkPreview(token: string, url: string): Promise<LinkPrevie
 }
 
 export async function fetchFilePreview(
-  token: string,
+  token: GatewayAuth,
   key: string,
   path: string,
   base: string = "",
@@ -657,7 +644,7 @@ export async function fetchFilePreview(
 }
 
 export async function fetchFileReferenceMetadata(
-  token: string,
+  token: GatewayAuth,
   key: string,
   path: string,
 ): Promise<FileReferenceMetadata> {
@@ -666,7 +653,7 @@ export async function fetchFileReferenceMetadata(
 }
 
 export async function fetchFilePreviewAvailability(
-  token: string,
+  token: GatewayAuth,
   key: string,
   path: string,
   base: string = "",
@@ -681,7 +668,7 @@ export async function fetchFilePreviewAvailability(
 }
 
 export async function fetchSessionAutomations(
-  token: string,
+  token: GatewayAuth,
   key: string,
   base: string = "",
 ): Promise<SessionAutomationsPayload> {
@@ -690,7 +677,7 @@ export async function fetchSessionAutomations(
 
 export const fetchAutomations = readEndpoint<AutomationsPayload>("/api/webui/automations");
 
-export async function fetchSessionAutomationCounts(token: string, signal: AbortSignal): Promise<ReadonlyMap<string, number>> {
+export async function fetchSessionAutomationCounts(token: GatewayAuth, signal: AbortSignal): Promise<ReadonlyMap<string, number>> {
   const { counts } = await request<{ counts: Record<string, number> }>(
     "/api/webui/automations/counts", token, { signal, cache: "no-store" },
   );
@@ -703,7 +690,7 @@ function notifyAutomationBindingsChanged() {
   window.dispatchEvent(new Event(AUTOMATION_BINDINGS_CHANGED));
 }
 
-export async function fetchAutomationChats(token: string, id: string, signal?: AbortSignal): Promise<AutomationChatsPayload> {
+export async function fetchAutomationChats(token: GatewayAuth, id: string, signal?: AbortSignal): Promise<AutomationChatsPayload> {
   return request(`/api/webui/automations/chats?id=${encodeURIComponent(id)}`, token, { signal });
 }
 
@@ -714,7 +701,7 @@ export async function changeAutomationChat(transport: WebUIMutationTransport, id
 }
 
 export async function fetchAutomationRunResult(
-  token: string,
+  token: GatewayAuth,
   id: string,
   runAtMs: number,
   kind: "cron" | "local_trigger",
@@ -748,7 +735,7 @@ export interface SubagentTaskWindow {
 }
 
 export async function fetchSubagentTasks(
-  token: string, sessionKey: string, window: SubagentTaskWindow,
+  token: GatewayAuth, sessionKey: string, window: SubagentTaskWindow,
 ): Promise<SubagentTasksPayload> {
   const path = `/api/sessions/${encodeURIComponent(sessionKey)}/subagents`;
   const queries: URLSearchParams[] = [];
@@ -790,7 +777,7 @@ export async function fetchSubagentTasks(
 }
 
 export async function fetchSubagentThread(
-  token: string, sessionKey: string, taskId: string, signal?: AbortSignal,
+  token: GatewayAuth, sessionKey: string, taskId: string, signal?: AbortSignal,
 ): Promise<WebuiThreadPersistedPayload> {
   const payload = await request<unknown>(
     `/api/sessions/${encodeURIComponent(sessionKey)}/subagents/${encodeURIComponent(taskId)}/webui-thread`,
@@ -812,7 +799,7 @@ export async function cancelSubagentTask(
 export const fetchSkills = readEndpoint<SkillsPayload>("/api/webui/skills");
 
 export async function fetchSkillDetail(
-  token: string,
+  token: GatewayAuth,
   name: string,
   base: string = "",
 ): Promise<SkillDetail> {
@@ -835,7 +822,7 @@ export async function deleteSkill(
 }
 
 export async function searchMarketplaceSkills(
-  token: string,
+  token: GatewayAuth,
   query: string,
   provider: MarketplaceProvider = "all",
   base: string = "",
@@ -845,7 +832,7 @@ export async function searchMarketplaceSkills(
 }
 
 export async function fetchTrendingMarketplaceSkills(
-  token: string,
+  token: GatewayAuth,
   provider: MarketplaceProvider = "all",
   base: string = "",
 ): Promise<SkillsTrendingPayload> {
@@ -854,7 +841,7 @@ export async function fetchTrendingMarketplaceSkills(
 }
 
 export async function fetchMarketplaceSkillTrends(
-  token: string,
+  token: GatewayAuth,
   skillIds: string[],
   base: string = "",
 ): Promise<SkillsTrendsPayload> {
@@ -899,7 +886,7 @@ export async function deleteSession(
 const settingsReads = new WeakMap<WebUIMutationTransport, Map<string, Promise<SettingsPayload>>>();
 
 export function fetchSettings(
-  token: string,
+  token: GatewayAuth,
   base: string = "",
   scope?: WebUIMutationTransport,
 ): Promise<SettingsPayload> {
@@ -910,7 +897,7 @@ export function fetchSettings(
     reads = new Map();
     settingsReads.set(scope, reads);
   }
-  const key = JSON.stringify([base, token]);
+  const key = JSON.stringify([base, typeof token === "string" ? null : token.baseUrl, gatewayBearer(token)]);
   const pending = reads.get(key);
   if (pending) return pending;
   const read = load().finally(() => reads.delete(key));
@@ -923,14 +910,14 @@ export function stopGatewayInstance(transport: WebUIMutationTransport): Promise<
 }
 
 export async function fetchSettingsUsage(
-  token: string,
+  token: GatewayAuth,
   options: { details?: boolean; cached?: NonNullable<SettingsPayload["usage"]>; signal?: AbortSignal } = {},
 ): Promise<NonNullable<SettingsPayload["usage"]>> {
-  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  const headers: Record<string, string> = {};
   if (options.cached?.revision) headers["If-None-Match"] = `W/"${options.cached.revision}"`;
-  const response = await fetchWithTimeout(`/api/settings/usage${options.details ? "?details=true" : ""}`, {
-    headers, credentials: "same-origin", cache: "no-store", signal: options.signal,
-  });
+  const response = await fetchGateway(`/api/settings/usage${options.details ? "?details=true" : ""}`, token, {
+    headers, cache: "no-store", signal: options.signal,
+  }, API_READ_TIMEOUT_MS);
   if (response.status === 304 && options.cached) return options.cached;
   if (!response.ok) throw new ApiError(response.status, `HTTP ${response.status}`);
   return await response.json() as NonNullable<SettingsPayload["usage"]>;
@@ -956,7 +943,7 @@ export interface VersionCheckResult {
 }
 
 export async function checkVersion(
-  token: string,
+  token: GatewayAuth,
   base: string = "",
   channelStatus = false,
 ): Promise<VersionCheckResult> {
@@ -973,7 +960,7 @@ export function changeUpdateChannel(transport: WebUIMutationTransport, channel: 
 }
 
 export async function fetchWorkspaces(
-  token: string,
+  token: GatewayAuth,
   { base = "", locations = false }: { base?: string; locations?: boolean } = {},
 ): Promise<WorkspacesPayload> {
   return request(`${base}/api/workspaces${locations ? "?locations=1" : ""}`, token);
@@ -1031,10 +1018,10 @@ export interface UpdateJob {
 export function createUpdateReview(transport: WebUIMutationTransport): Promise<UpdateReviewResponse> {
   return mutation(transport, "settings.nanobot.update.plan", { restart_running: true }, 60_000);
 }
-export function readUpdateReview(token: string, id: string): Promise<UpdateReviewResponse> {
+export function readUpdateReview(token: GatewayAuth, id: string): Promise<UpdateReviewResponse> {
   return request(`/api/settings/nanobot-update/plan?id=${encodeURIComponent(id)}`, token);
 }
-export function readUpdateJob(token: string, id: string): Promise<{ job: UpdateJob }> {
+export function readUpdateJob(token: GatewayAuth, id: string): Promise<{ job: UpdateJob }> {
   return request(`/api/settings/nanobot-update/job?id=${encodeURIComponent(id)}`, token);
 }
 export function prepareUpdate(transport: WebUIMutationTransport, id: string): Promise<{ job: UpdateJob }> {
@@ -1049,7 +1036,7 @@ export function executeUpdate(transport: WebUIMutationTransport, id: string, pre
 }
 
 export async function fetchWorkspaceDirectories(
-  token: string,
+  token: GatewayAuth,
   path: string,
   query: string,
   showHidden: boolean,
@@ -1211,7 +1198,7 @@ export async function startMcpOAuth(
 }
 
 export async function fetchMcpOAuthStatus(
-  token: string,
+  token: GatewayAuth,
   flowId: string,
   base: string = "",
 ): Promise<McpOAuthFlowPayload> {
@@ -1243,7 +1230,7 @@ export async function cancelMcpOAuth(
 }
 
 export async function fetchAutomaticModelAPI(
-  token: string,
+  token: GatewayAuth,
   provider: string,
   model: string,
   reasoningEffort: string,
@@ -1262,7 +1249,7 @@ export async function fetchAutomaticModelAPI(
 }
 
 export async function fetchProviderModels(
-  token: string,
+  token: GatewayAuth,
   provider: string,
   base: string = "",
   options?: { refresh?: boolean; model?: string; preset?: string },
@@ -1319,7 +1306,7 @@ export async function updateMcpServerTools(
 }
 
 export async function listSlashCommands(
-  token: string,
+  token: GatewayAuth,
   base: string = "",
 ): Promise<SlashCommand[]> {
   type Row = {

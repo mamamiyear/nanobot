@@ -23,7 +23,7 @@ export interface ActiveDialogue {
 export const RECENT_CONVERSATION_MS = 30 * 60_000;
 export const RECENT_VIEW_MS = 8 * 60 * 60_000;
 
-type DialogueClient = Pick<NanobotClient, "onTaskNotice" | "onStatus" | "onActiveDialogues" | "requestActiveDialogues" | "updateActiveDialogue" | "sessionKeyForChat">;
+type DialogueClient = Pick<NanobotClient, "gateway" | "onTaskNotice" | "onStatus" | "onActiveDialogues" | "requestActiveDialogues" | "updateActiveDialogue" | "sessionKeyForChat">;
 
 function renew(previous: ReadonlyMap<string, number>, key: string, duration: number) {
   const now = Date.now();
@@ -118,7 +118,7 @@ export function useActiveDialogues(client: DialogueClient, { catalog, temporary,
     }
   }, [archived, catalog, client, online, updatedChatIds, visible]);
 
-  const queued = useQueuedGuidanceChatIds();
+  const queued = useQueuedGuidanceChatIds(client.gateway?.scope);
   const reportedQueues = useRef(new Map<string, string>());
   useEffect(() => {
     if (!online) return;

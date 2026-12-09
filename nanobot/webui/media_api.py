@@ -13,6 +13,7 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
+from urllib.parse import quote
 
 from websockets.http11 import Request as WsRequest
 from websockets.http11 import Response
@@ -31,6 +32,7 @@ from nanobot.webui.http_utils import (
 from nanobot.webui.http_utils import (
     http_response as _http_response,
 )
+from nanobot.webui.http_utils import parse_query, query_first
 
 MediaDirProvider = Callable[[str | None], Path]
 SignedMediaPath = Callable[[Path], dict[str, str] | None]
@@ -265,6 +267,10 @@ def _serve_media_file(candidate: Path, *, request: WsRequest | None, borrowed: b
         ("Cache-Control", "no-store" if borrowed else "private, max-age=31536000, immutable"),
         ("X-Content-Type-Options", "nosniff"),
     ]
+    download_name = query_first(parse_query(request.path), "download") if request else None
+    if download_name is not None:
+        filename = safe_filename(download_name[:255]) or candidate.name
+        common_headers.append(("Content-Disposition", f"attachment; filename*=UTF-8''{quote(filename, safe='')}"))
     if mime == "image/svg+xml":
         common_headers.extend(_SVG_MEDIA_HEADERS)
     try:

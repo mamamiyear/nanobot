@@ -2,6 +2,7 @@ import { SettingsSaveButton } from "@/components/settings/shared/SettingsSaveBut
 import "./preset-name.css";
 import { LoadingRing } from "@/components/ui/loading-ring";
 
+import type { GatewayAuth } from "@/lib/http";
 import { ProviderIcon } from "@/components/settings/shared/ProviderIcon";
 import { ModelAPIControl } from "@/components/settings/models/ModelAPIControl";
 import { useAutomaticModelAPI } from "@/components/settings/models/useAutomaticModelAPI";
@@ -226,7 +227,7 @@ export function ModelsSettings({
   onDeleteConfiguration,
 }: {
   editCompletion: EditCompletion;
-  token: string;
+  token: GatewayAuth;
   form: AgentSettingsDraft;
   setForm: Dispatch<SetStateAction<AgentSettingsDraft>>;
   editingPresetName: string;

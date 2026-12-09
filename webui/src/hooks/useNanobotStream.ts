@@ -12,7 +12,7 @@ import { nonModelFailureLine } from "../../../packages/client-events/turn-failur
 import { emptyFinalMessageKey, resolveModelRequestFailureCopy, isImageRequestFailure } from "@/lib/model-request-failure";
 import { persistedCanonicalRunState } from "@/lib/canonical-run-snapshot";
 import { historyContentSnapshot, sameHistoryContent } from "@/lib/thread-display-projection";
-import { webuiThreadCache } from "@/lib/webui-thread-cache";
+import { webuiThreadCacheFor } from "@/lib/webui-thread-cache";
 import { isReplyBoundary, mountedStreamText, mountedTurnPrompt, receivedTurnReply, replyStreamKey, type ReplyBoundary } from "@/lib/received-turn-reply";
 import { ThreadTranscript, type ThreadPaging, type ThreadRead, type ThreadTranscriptSnapshot } from "@/lib/thread-transcript";
 import type { ThreadMessageCache } from "@/lib/thread-message-cache";
@@ -213,6 +213,7 @@ export function useNanobotStream(
   const { client, getToken } = useClient();
   const { i18n } = useTranslation();
   const showToast = useToast();
+  const threadCache = webuiThreadCacheFor(client);
   const historyKey = history?.key ?? null;
   const historyChatId = historyKey?.startsWith("websocket:") ? historyKey.slice("websocket:".length) : null;
   const temporary = history?.temporary === true;
@@ -651,8 +652,8 @@ export function useNanobotStream(
       if (accepted) messageCache?.set(historyKey, owner.save());
       if (ownRead) {
         publishing = true;
-        if (body) webuiThreadCache.set(historyKey, body);
-        else webuiThreadCache.delete(historyKey);
+        if (body) threadCache.set(historyKey, body);
+        else threadCache.delete(historyKey);
         publishing = false;
       }
       if (chatId && canonical && (ownRead || !seed)) {
@@ -665,14 +666,14 @@ export function useNanobotStream(
         }
       }
     };
-    const cached = webuiThreadCache.get(historyKey);
+    const cached = threadCache.get(historyKey);
     if (cached && transcriptRef.current.paging.version === 0) install(cached, false, true);
     // A restored projection or cached seed already has history. Revalidate it
     // as latest so a safe disjoint window can replace its durable baseline.
     const readOwner = transcriptRef.current;
     const read = readOwner.begin(readOwner.paging.version > 0 ? "latest" : "initial");
     publishHistory();
-    const unsubscribe = webuiThreadCache.subscribe(historyKey, (body) => {
+    const unsubscribe = threadCache.subscribe(historyKey, (body) => {
       if (publishing) return;
       superseded = true;
       controller.abort();
@@ -687,7 +688,7 @@ export function useNanobotStream(
         else { readOwner.finishRead(read, (error as Error).message); publishHistory(); }
       });
     return () => { disposed = true; controller.abort(); cancelOlderRead(); unsubscribe(); };
-  }, [cancelOlderRead, chatId, client, flushPendingStreamEvents, getToken, historyKey, messageCache, publishHistory, reconcileCanonical, refreshSeq, resetHistory, setMessages, settleFragment]);
+  }, [cancelOlderRead, chatId, client, flushPendingStreamEvents, getToken, historyKey, messageCache, publishHistory, reconcileCanonical, refreshSeq, resetHistory, setMessages, settleFragment, threadCache]);
 
   const loadOlder = useCallback(async () => {
     const owner = transcriptRef.current;

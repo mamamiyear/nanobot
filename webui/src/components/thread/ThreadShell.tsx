@@ -1,4 +1,5 @@
 import { useToastAttempt } from "@/hooks/useToastAttempt";
+import type { GatewayAuth } from "@/lib/http";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -283,9 +284,9 @@ interface PendingFirstMessage {
 
 interface InstalledSettingItemsOptions<Payload, Item> {
   requestCount: number;
-  getToken: () => string;
+  getToken: () => GatewayAuth;
   eventName: string;
-  fetchPayload: (token: string) => Promise<Payload>;
+  fetchPayload: (token: GatewayAuth) => Promise<Payload>;
   isPayload: (value: unknown) => value is Payload;
   selectItems: (payload: Payload) => Item[];
 }

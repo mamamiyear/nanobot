@@ -1,3 +1,4 @@
+import type { GatewayAuth } from "@/lib/http";
 import { useEffect, useReducer, useRef, useState } from "react";
 
 import { usePageVisibility } from "@/hooks/usePageVisibility";
@@ -6,7 +7,7 @@ import type { SessionAutomationJob } from "@/lib/types";
 
 const AUTOMATIONS_REFRESH_MS = 3000;
 
-export function useSessionAutomationJobs(open: boolean, token: string, sessionKey: string) {
+export function useSessionAutomationJobs(open: boolean, token: GatewayAuth, sessionKey: string) {
   const pageVisible = usePageVisibility();
   const [snapshot, setSnapshot] = useState<{
     sessionKey: string;

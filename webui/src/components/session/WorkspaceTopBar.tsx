@@ -24,6 +24,7 @@ import {
 } from "@/icons";
 import { ThemeToggleIcon } from "@/components/icons/ThemeToggleIcon";
 import { SessionHandleLabel } from "@/components/SessionHandleLabel";
+import { BotMark, BotSelectionContext, BotSwitcher } from "@/components/BotSwitcher";
 import { SidebarTopicRename } from "@/components/SidebarTopicRename";
 import { UpdateNotice } from "@/components/UpdateNotice";
 import { HostNavigationContext } from "@/components/remote/host-navigation";
@@ -32,6 +33,7 @@ import { MutedHandleBadge, SessionStatusDot } from "@/components/session/Session
 import { ActiveDialoguesPanel } from "@/components/session/ActiveDialoguesPanel";
 import type { ActiveDialogue } from "@/hooks/use-active-dialogues";
 import type { SettingsSectionKey } from "@/components/settings/contracts";
+import { webuiPath } from "@/lib/webui-path";
 import { currentLocale, setAppLanguage } from "@/i18n";
 import { persistLocale, supportedLocales } from "@/i18n/config";
 import { Button } from "@/components/ui/button";
@@ -198,6 +200,7 @@ export function WorkspaceTopBar({
   onGoalHostChange,
 }: WorkspaceTopBarProps) {
   const { t } = useTranslation();
+  const bot = useContext(BotSelectionContext)?.bot;
   const hostPicker = useContext(HostNavigationContext);
   const apple = isApplePlatform();
   const [rootMenuOpen, setRootMenuOpen] = useState(false);
@@ -533,9 +536,9 @@ export function WorkspaceTopBar({
 
       {/* Left: Cat Mark + Interactive Arrow Breadcrumb floating glass capsule */}
       {(() => {
-        const leftCapsuleExpanded = hasChatBreadcrumb || hasSurfaceBreadcrumb;
-        const leftCapsuleEndPadding = !leftCapsuleExpanded
-          ? "px-0"
+        const hasBreadcrumb = hasChatBreadcrumb || hasSurfaceBreadcrumb;
+        const leftCapsuleEndPadding = !hasBreadcrumb
+          ? "pe-1"
           : mobile && inChat && (activeSession || activeTemporaryTitle)
             ? (isCompactSplitChat || (!activeSession && Boolean(activeTemporaryKey && onCloseTemporaryChat)) ? "pe-1" : "pe-3.5")
             : hasSurfaceBreadcrumb
@@ -561,7 +564,7 @@ export function WorkspaceTopBar({
           data-testid="topbar-left-capsule"
           className={cn(
             "liquid-glass-capsule host-no-drag pointer-events-auto inline-flex h-9 max-w-full shrink items-center gap-0.5 rounded-full transition-colors",
-            leftCapsuleExpanded
+            hasBreadcrumb || bot
               ? cn("min-w-0 ps-0.5 md:ps-1", leftCapsuleEndPadding)
               : "w-9 shrink-0 justify-center px-0",
           )}
@@ -586,14 +589,18 @@ export function WorkspaceTopBar({
             onClick={() => onOpenOverview("all")}
             className="host-no-drag inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-transform duration-150 motion-reduce:transition-none motion-safe:active:scale-[0.96] focus-visible:outline-none md:h-7 md:w-7"
           >
-            <img
-              src="/brand/nanobot_mark.svg"
+            {bot ? <BotMark className="h-[21px] w-[21px]" /> : <img
+              src={webuiPath("/brand/nanobot_mark.svg")}
               alt=""
               className="h-[21px] w-[21px] shrink-0 select-none object-contain"
               draggable={false}
-            />
+            />}
           </button>
         </HoverHint>
+        <BotSwitcher
+          compact={mobile && hasBreadcrumb}
+          className={cn("max-w-32", !hasBreadcrumb && "h-7 rounded-full")}
+        />
 
         {/* Compact mobile session title when in chat (< md) */}
         {mobile && inChat && (activeSession || activeTemporaryTitle) ? (

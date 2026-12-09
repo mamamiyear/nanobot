@@ -1,3 +1,4 @@
+import type { GatewayAuth } from "@/lib/http";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { usePageVisibility } from "@/hooks/usePageVisibility";
@@ -7,7 +8,7 @@ import { projectThreadEvents } from "@/lib/thread-event-projection";
 import type { SubagentTaskSnapshot, UIMessage, WebuiThreadPersistedPayload } from "@/lib/types";
 
 export function useSubagentThread({ token, sessionKey, task, historyEnabled }: {
-  token: string;
+  token: GatewayAuth;
   sessionKey: string;
   task: SubagentTaskSnapshot;
   historyEnabled: boolean;

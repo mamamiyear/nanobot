@@ -1,9 +1,10 @@
+import type { GatewayAuth } from "@/lib/http";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { searchSessionHistory, type HistorySearchHit } from "@/lib/api";
 
 /** Cache updates and unrelated catalog changes must not restart a gateway scan. */
-export function useHistorySearch(getToken: (() => string) | undefined, query: string, chatIds: string[]) {
+export function useHistorySearch(getToken: (() => GatewayAuth) | undefined, query: string, chatIds: string[]) {
   // The request prioritizes the most recent conversations at launch, but a
   // timestamp change during the scan only reorders the rendered results.
   const scope = useMemo(() => JSON.stringify([...chatIds].sort()), [chatIds]);

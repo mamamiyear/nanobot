@@ -1,6 +1,7 @@
 import { normalizeSessionHandle } from "./session-handle";
 import { isChannelChatAlias, isSessionKey } from "./session-identity";
 import type { ChatSummary, WorkspaceScopePayload } from "./types";
+import { gatewayStorageKey } from "./gateway-storage";
 
 const PREFIX = "nanobot.reload.v1.";
 const MAX_CHARS = 512 * 1024;
@@ -12,41 +13,44 @@ export function activateReloadCache(wsUrl: string): void {
   scope = `${url.origin}${url.pathname}`;
 }
 
-export function readReloadCache(name: string): unknown {
-  if (!scope) return undefined;
+export function readReloadCache(name: string, gatewayScope?: string): unknown {
+  const owner = gatewayScope ?? scope;
+  if (!owner) return undefined;
   try {
-    const raw = sessionStorage.getItem(PREFIX + name);
+    const raw = sessionStorage.getItem(gatewayStorageKey(PREFIX + name, gatewayScope));
     if (!raw || raw.length > MAX_CHARS) return undefined;
     const stored: unknown = JSON.parse(raw);
-    return isRecord(stored) && stored.scope === scope ? stored.value : undefined;
+    return isRecord(stored) && stored.scope === owner ? stored.value : undefined;
   } catch {
     return undefined;
   }
 }
 
-export function writeReloadCache(name: string, value: unknown): void {
-  if (!scope) return;
+export function writeReloadCache(name: string, value: unknown, gatewayScope?: string): void {
+  const owner = gatewayScope ?? scope;
+  if (!owner) return;
   try {
-    const raw = JSON.stringify({ scope, value });
-    if (raw.length <= MAX_CHARS) sessionStorage.setItem(PREFIX + name, raw);
-    else sessionStorage.removeItem(PREFIX + name);
+    const raw = JSON.stringify({ scope: owner, value });
+    const key = gatewayStorageKey(PREFIX + name, gatewayScope);
+    if (raw.length <= MAX_CHARS) sessionStorage.setItem(key, raw);
+    else sessionStorage.removeItem(key);
   } catch {
     // Storage can be unavailable or full; in-memory replay remains usable.
   }
 }
 
-export function removeReloadCache(name: string): void {
-  try { sessionStorage.removeItem(PREFIX + name); } catch { /* Storage is optional. */ }
+export function removeReloadCache(name: string, gatewayScope?: string): void {
+  try { sessionStorage.removeItem(gatewayStorageKey(PREFIX + name, gatewayScope)); } catch { /* Storage is optional. */ }
 }
 
-export function clearReloadCache(): void {
-  scope = null;
-  removeReloadCache("activeSessions");
-  removeReloadCache("thread");
+export function clearReloadCache(gatewayScope?: string): void {
+  if (!gatewayScope) scope = null;
+  removeReloadCache("activeSessions", gatewayScope);
+  removeReloadCache("thread", gatewayScope);
 }
 
-export function readReloadSessions(): ChatSummary[] {
-  const value = readReloadCache("activeSessions");
+export function readReloadSessions(gatewayScope?: string): ChatSummary[] {
+  const value = readReloadCache("activeSessions", gatewayScope);
   if (!Array.isArray(value)) return [];
   return value.flatMap((row): ChatSummary[] => {
     if (!isRecord(row) || typeof row.key !== "string" || typeof row.channel !== "string"

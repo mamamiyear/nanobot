@@ -413,6 +413,7 @@
     "disconnectedPlaceholder": "Connexion interrompue. Copiez le contenu souhaité ou fermez cette discussion temporaire."
   },
   "sidebar": {
+    "selectBot": "Changer de bot ({{name}})",
     "newChat": "Nouveau sujet",
     "searchAria": "Rechercher",
     "searchPlaceholder": "Rechercher dans le contenu chargé",

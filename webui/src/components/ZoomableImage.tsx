@@ -1,9 +1,13 @@
 import { ImageViewport } from "@/components/ui/image-viewport";
+import { gatewayMediaUrl } from "@/lib/media";
+import { useGateway } from "@/providers/GatewayContext";
 
 /** Photo lightbox layout; the gallery retains ownership of the arrow keys. */
 export function ZoomableImage({ src, alt }: { src: string; alt: string }) {
+  const url = gatewayMediaUrl(src, useGateway()?.baseUrl) ?? src;
   return <ImageViewport
-    src={src}
+    src={url}
+    crossOrigin={url !== src ? "anonymous" : undefined}
     alt={alt}
     testId="image-zoom-viewport"
     panWithArrows={false}

@@ -1,3 +1,4 @@
+import type { GatewayAuth } from "@/lib/http";
 import { useMemo } from "react";
 import { SubagentThreadView } from "@/components/thread/SubagentThreadView";
 import { ExecSessionCommandsContext } from "@/components/thread/activity/exec-session-context";
@@ -6,7 +7,7 @@ import { useSubagentThread } from "@/components/thread/useSubagentThread";
 import type { SubagentTaskSnapshot } from "@/lib/types";
 
 interface SubagentThreadProps {
-  token: string;
+  token: GatewayAuth;
   sessionKey: string;
   task: SubagentTaskSnapshot;
   historyEnabled: boolean;

@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { usePageVisibility } from "@/hooks/usePageVisibility";
 import { AUTOMATION_BINDINGS_CHANGED, fetchSessionAutomationCounts } from "@/lib/api";
+import type { GatewayAuth } from "@/lib/http";
 
 type Counts = ReadonlyMap<string, number> | null;
 
-export function useSessionAutomationCounts(getToken: () => string, enabled: boolean) {
+export function useSessionAutomationCounts(getToken: () => GatewayAuth, enabled: boolean) {
   const pageVisible = usePageVisibility();
   const active = enabled && pageVisible;
   const [counts, setCounts] = useState<Counts>(null);

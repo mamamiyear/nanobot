@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { useQueuedPrompt } from "@/components/thread/useQueuedPrompt";
 import { RECENT_CONVERSATION_MS, RECENT_VIEW_MS, useActiveDialogues, useDialogueFeed, type TemporaryDialogue } from "@/hooks/use-active-dialogues";
 import { NanobotClient } from "@/lib/nanobot-client";
+import { queuedPromptsStorageKey } from "@/lib/queued-guidance-presence";
 import type { ActiveDialogueRow, InboundEvent, Outbound } from "@/lib/types";
 
 class Socket {
@@ -20,9 +21,10 @@ class Socket {
 const stored = () => [sessionStorage, localStorage].map(store =>
   Array.from({ length: store.length }, (_, i) => [store.key(i), store.getItem(store.key(i)!)]));
 const clients: NanobotClient[] = [];
-function host() {
+function host(scope?: string) {
   let socket: Socket;
   const client = new NanobotClient({ url: "ws://test", reconnect: false,
+    gateway: scope ? { scope, baseUrl: "http://test", signal: new AbortController().signal } : undefined,
     socketFactory: () => (socket = new Socket()) as unknown as WebSocket });
   clients.push(client);
   function connect() { client.connect(); socket.open(); }
@@ -56,6 +58,16 @@ function mount(client: NanobotClient, initialProps: Omit<Parameters<typeof useAc
 }
 const initial = { temporary: [], archived: empty, deleting: empty, updatedChatIds: empty, visible: empty, catalog: catalog() };
 afterEach(() => { cleanup(); for (const c of clients.splice(0)) c.close(); localStorage.clear(); sessionStorage.clear(); vi.useRealTimers(); });
+
+it("reports stored queues only to their gateway even when two gateways share a chat ID", () => {
+  const main = host("main"), other = host("other");
+  localStorage.setItem(queuedPromptsStorageKey("shared", "main")!, JSON.stringify({ text: "Queued for main" }));
+  const props = { ...initial, catalog: catalog("shared") };
+  mount(main.client, props);
+  mount(other.client, props);
+  expect(main.socket.intents).toEqual([{ type: "update_active_dialogue", key: key("shared"), queued: true }]);
+  expect(other.socket.intents).toEqual([]);
+});
 
 it("uses the same durable admissions on two clients, interleaving private activity only on its origin", () => {
   const a = host(), b = host();

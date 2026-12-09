@@ -1,10 +1,11 @@
+import type { GatewayAuth } from "@/lib/http";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 import { getProviderModelCatalog, isCatalogAvailable } from "@/lib/provider-model-catalog";
 
 export function useProviderModelCatalog({ revision, token, provider, model, preset, enabled }: {
   revision: object;
-  token: string;
+  token: GatewayAuth;
   provider: string;
   model?: string;
   preset?: string;

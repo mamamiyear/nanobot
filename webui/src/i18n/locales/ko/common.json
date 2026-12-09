@@ -413,6 +413,7 @@
     "disconnectedPlaceholder": "연결이 끊어졌습니다. 필요한 내용을 복사하거나 이 임시 채팅을 닫으세요."
   },
   "sidebar": {
+    "selectBot": "봇 전환 ({{name}})",
     "newChat": "새 주제",
     "searchAria": "검색",
     "searchPlaceholder": "불러온 내용 검색",

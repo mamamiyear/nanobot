@@ -106,13 +106,13 @@ class LinearMemberAccessStore {
 }
 
 const caches = new WeakMap<WebUIMutationTransport, {
-  token: string;
+  token: GatewayAuth;
   stores: Map<string, LinearMemberAccessStore>;
 }>();
 
 /** Keep visited lists across panel closes, never across gateways, logins or app configurations. */
 export function linearMemberAccessStore(
-  client: WebUIMutationTransport, token: string, configScope: string, organizationId: string,
+  client: WebUIMutationTransport, token: GatewayAuth, configScope: string, organizationId: string,
 ) {
   let cache = caches.get(client);
   if (!cache || cache.token !== token) {
@@ -132,3 +132,4 @@ export function linearMemberAccessStore(
   }
   return store;
 }
+import type { GatewayAuth } from "@/lib/http";

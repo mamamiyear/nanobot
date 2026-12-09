@@ -35,8 +35,8 @@ class AttachmentHTTP:
             self.store.discard_owner(owner)
 
     async def handle(self, request: web.BaseRequest) -> web.StreamResponse:
-        # Never reflect credentials, enable CORS, accept cookies, or reuse the
-        # one-shot WS handshake token. The capability is valid on one live WS.
+        # The upload capability belongs to one live WS. It is independent of
+        # the WS handshake token, WebUI API token, and HTTP cookies.
         if request.path != UPLOAD_PATH or request.method != "POST":
             response = web.json_response({"error": "not_found"}, status=404)
         else:

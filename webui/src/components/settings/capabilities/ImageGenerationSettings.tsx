@@ -1,3 +1,4 @@
+import type { GatewayAuth } from "@/lib/http";
 import { useEditCompletion, type EditCompletion } from "@/components/settings/shared/useEditCompletion";
 import { ProviderParameterFields } from "@/components/settings/models/ProviderParameterFields";
 import { providerJsonValue } from "@/components/settings/models/providerForm";
@@ -72,7 +73,7 @@ export function ImageGenerationSettings({
   editCompletion?: EditCompletion;
   error?: string;
   children?: ReactNode;
-  token: string;
+  token: GatewayAuth;
   settings: SettingsPayload;
   form: ImageGenerationSettingsUpdate;
   dirty: boolean;

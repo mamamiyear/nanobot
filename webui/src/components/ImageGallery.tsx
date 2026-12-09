@@ -3,6 +3,8 @@ import { ImageIcon } from "@/icons";
 import { useTranslation } from "react-i18next";
 
 import { ImageLightbox } from "@/components/ImageLightbox";
+import { gatewayMediaUrl } from "@/lib/media";
+import { useGateway } from "@/providers/GatewayContext";
 import { PendingEdgeOverlay, type PendingEdgeState } from "@/components/PendingEdgeOverlay";
 import { IMAGE_GAP, imageFrameRatio, layoutImageRows, signedImageDimensions, type ImageDimensions } from "@/lib/image-gallery-layout";
 import type { UIImage } from "@/lib/types";
@@ -108,28 +110,31 @@ export function ImageThumbnail({ image, size = "large", frame, single, onOpen, l
   onError?: () => void;
 }) {
   const { t } = useTranslation();
-  const [displayedUrl, setDisplayedUrl] = useState(image.url);
+  const url = gatewayMediaUrl(image.url, useGateway()?.baseUrl);
+  const crossOrigin = url !== image.url ? "anonymous" : undefined;
+  const [displayedUrl, setDisplayedUrl] = useState(url);
   const [failedUrl, setFailedUrl] = useState<string | undefined>(undefined);
   const onLoadRef = useRef(onLoad);
   onLoadRef.current = onLoad;
 
   const canPredecodeSwap =
     Boolean(displayedUrl) &&
-    Boolean(image.url) &&
-    displayedUrl !== image.url &&
+    Boolean(url) &&
+    displayedUrl !== url &&
     (displayedUrl!.startsWith("data:") || displayedUrl!.startsWith("blob:")) &&
     typeof Image !== "undefined" &&
     typeof Image.prototype?.decode === "function";
 
-  if (!canPredecodeSwap && displayedUrl !== image.url) {
-    setDisplayedUrl(image.url);
+  if (!canPredecodeSwap && displayedUrl !== url) {
+    setDisplayedUrl(url);
   }
 
   useEffect(() => {
-    const targetUrl = image.url;
+    const targetUrl = url;
     if (!canPredecodeSwap || !targetUrl) return;
     let active = true;
     const preload = new Image();
+    if (crossOrigin) preload.crossOrigin = crossOrigin;
     preload.src = targetUrl;
     preload.decode().then(
       () => {
@@ -146,9 +151,9 @@ export function ImageThumbnail({ image, size = "large", frame, single, onOpen, l
     return () => {
       active = false;
     };
-  }, [canPredecodeSwap, image.url]);
+  }, [canPredecodeSwap, crossOrigin, url]);
 
-  const activeUrl = canPredecodeSwap ? displayedUrl : image.url;
+  const activeUrl = canPredecodeSwap ? displayedUrl : url;
   const failed = Boolean(activeUrl) && failedUrl === activeUrl;
   const classes = cn(
     "relative block max-w-full shrink-0 overflow-hidden rounded-control bg-muted/25",
@@ -161,6 +166,7 @@ export function ImageThumbnail({ image, size = "large", frame, single, onOpen, l
   const edgeOverlay = <PendingEdgeOverlay state={edgeState} solidTone="media" onSealEnd={onSealEnd} />;
   const intrinsic = frame ? undefined : signedImageDimensions(image.url) ?? signedImageDimensions(activeUrl);
   const content = activeUrl && !failed ? <img src={activeUrl} alt={image.name ?? ""} width={intrinsic?.width} height={intrinsic?.height}
+    crossOrigin={activeUrl === url ? crossOrigin : undefined}
     loading={activeUrl.startsWith("data:") || activeUrl.startsWith("blob:") ? undefined : "lazy"} decoding="async" draggable={false}
     onLoad={(event) => {
       const { naturalWidth, naturalHeight } = event.currentTarget;

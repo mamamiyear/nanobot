@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useClient } from "@/providers/ClientProvider";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
-import { fetchWithTimeout } from "@/lib/http";
+import { fetchGateway, gatewayBearer } from "@/lib/http";
 
 interface BackgroundContextValue {
   hasBackground: boolean;
@@ -27,7 +27,7 @@ export function useBackground() {
 
 export function BackgroundProvider({ children }: { children: ReactNode }) {
   const { client, token, getToken } = useClient();
-  const hasToken = !!token;
+  const hasToken = !!gatewayBearer(token);
   const [image, setImage] = useState<Blob | null>(null);
   const imageUrl = useObjectUrl(image);
   const [blur, setBlurState] = useState(5);
@@ -42,9 +42,7 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
     const version = ++versions.current.image;
     setImageStatus(current => current === "error" ? "loading" : current);
     try {
-      const response = await fetchWithTimeout("/api/settings/background", {
-        headers: { Authorization: `Bearer ${getToken()}` }, credentials: "same-origin", cache: "no-store",
-      });
+      const response = await fetchGateway("/api/settings/background", getToken(), { cache: "no-store" });
       if (!response.ok && response.status !== 404) throw new Error(`HTTP ${response.status}`);
       const next = response.status === 404 ? null : await response.blob();
       if (versions.current.image === version) { setImage(next); setImageStatus("ready"); }
@@ -57,9 +55,7 @@ export function BackgroundProvider({ children }: { children: ReactNode }) {
     const version = ++versions.current.style;
     setStyleStatus(current => current === "error" ? "loading" : current);
     try {
-      const response = await fetchWithTimeout("/api/settings/background-style", {
-        headers: { Authorization: `Bearer ${getToken()}` }, credentials: "same-origin", cache: "no-store",
-      });
+      const response = await fetchGateway("/api/settings/background-style", getToken(), { cache: "no-store" });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const value: unknown = await response.json();
       if (!value || typeof value !== "object" || !("blur" in value) || !("veil" in value)

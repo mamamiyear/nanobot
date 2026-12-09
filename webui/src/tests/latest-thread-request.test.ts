@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { fetchLatestWebuiThread } from "@/lib/latest-thread-request";
 import { NanobotClient } from "@/lib/nanobot-client";
-import { webuiThreadCache } from "@/lib/webui-thread-cache";
+import { webuiThreadCache, webuiThreadCacheFor } from "@/lib/webui-thread-cache";
 import type { WebuiThreadPersistedPayload } from "@/lib/types";
 
 const CHAT_ID = "shared";
@@ -32,6 +32,26 @@ afterEach(() => {
 });
 
 describe("shared latest thread requests", () => {
+  it("invalidates history only in the emitting gateway's cache", () => {
+    const socket = {
+      readyState: 1, onopen: null as (() => void) | null,
+      onmessage: null as ((event: MessageEvent) => void) | null, send() {}, close() {},
+    };
+    const client = new NanobotClient({
+      url: "ws://other", reconnect: false, socketFactory: () => socket as unknown as WebSocket,
+      gateway: { baseUrl: "http://other", scope: "other", signal: new AbortController().signal },
+    });
+    client.connect();
+    socket.onopen?.();
+    const local = cachedThread("local");
+    webuiThreadCache.set(KEY, local);
+    webuiThreadCacheFor(client).set(KEY, cachedThread("other"));
+    socket.onmessage?.({ data: JSON.stringify({ event: "history_invalidated", chat_id: CHAT_ID }) } as MessageEvent);
+    expect(webuiThreadCacheFor(client).get(KEY)).toBeUndefined();
+    expect(webuiThreadCache.get(KEY)).toBe(local);
+    client.close();
+  });
+
   it("shares a conditional read and lets one consumer cancel while another receives the owning 304 body", async () => {
     const client = connectedClient("ws://host");
     const body = cachedThread();

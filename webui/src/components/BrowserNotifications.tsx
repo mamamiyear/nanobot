@@ -4,7 +4,10 @@ import { NOTIFICATION_OPEN_EVENT, notificationChatUrl, reconcileNotificationPerm
 import type { NanobotClient } from "@/lib/nanobot-client";
 import { notificationExcerpt, notificationTitleExcerpt } from "@/lib/notification-excerpt";
 
-export function BrowserNotifications({ client }: { client: Pick<NanobotClient, "onTaskNotice" | "readTurnReply" | "readTurnPrompt"> }) {
+import { botsConfig, configuredBot } from "@/lib/bots";
+import { webuiEntryUrl } from "@/lib/webui-path";
+
+export function BrowserNotifications({ client, botId }: { client: Pick<NanobotClient, "onTaskNotice" | "readTurnReply" | "readTurnPrompt">; botId?: string }) {
   const { t } = useTranslation();
   useEffect(() => client.onTaskNotice((notice) => {
     const key = taskNoticeKey(notice);
@@ -15,13 +18,14 @@ export function BrowserNotifications({ client }: { client: Pick<NanobotClient, "
       : event.status === "failed" ? "failed" : "interrupted";
     const turnId = event.event === "turn_end" && outcome === "completed" ? event.turn_id : undefined;
     void showBrowserNotification(t(`settings.notifications.${outcome}`), {
-      key, url: notificationChatUrl(event.chat_id, notice.temporary, notice.sessionKey),
+      key: botId ? JSON.stringify([botId, key]) : key,
+      url: notificationChatUrl(event.chat_id, notice.temporary, notice.sessionKey, botId),
       readPreview: turnId ? () => ({
         title: notificationTitleExcerpt(client.readTurnPrompt(event.chat_id, turnId)),
         body: notificationExcerpt(client.readTurnReply(event.chat_id, turnId)),
       }) : undefined,
     });
-  }), [client, t]);
+  }), [botId, client, t]);
   return null;
 }
 
@@ -44,10 +48,21 @@ export function useBrowserNotificationLifecycle() {
       if (event.source !== navigator.serviceWorker.controller || data?.type !== "nanobot:notification-click" || typeof data.url !== "string") return;
       let url: URL;
       try { url = new URL(data.url); } catch { return; }
-      if (url.origin !== window.location.origin || url.username || url.password || url.search || url.pathname !== "/") return;
-      if (!/^#\/(?:chat|temporary)\/[^?]+$/.test(url.hash)
+      const entry = webuiEntryUrl();
+      if (url.origin !== entry.origin || url.username || url.password || url.pathname !== entry.pathname) return;
+      const chat = /^#\/(?:chat|temporary)\/[^?]+$/.test(url.hash);
+      if (!chat
         && url.hash !== "#/settings?section=notifications"
         && url.hash !== "#/settings?section=appearance") return;
+      if (url.search) {
+        const botId = url.searchParams.get("bot");
+        if (!chat || !botId || url.searchParams.size !== 1 || !configuredBot(botId)) return;
+        const currentId = new URLSearchParams(window.location.search).get("bot") ?? botsConfig?.default;
+        if (botId !== currentId) {
+          window.location.assign(url.href);
+          return;
+        }
+      } else if (chat && botsConfig) return;
       window.location.hash = url.hash;
       window.dispatchEvent(new Event(NOTIFICATION_OPEN_EVENT));
     };

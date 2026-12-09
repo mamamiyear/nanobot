@@ -6,6 +6,7 @@ import type { AttachedImage, RestoredReadyImage } from "@/hooks/useAttachedImage
 import type { SendAttachment, SendOptions } from "@/hooks/useNanobotStream";
 import { isDraftQuotes, mergeDraftQuotes, quoteText, type DraftQuotes } from "@/lib/composer-draft";
 import { isSessionKey } from "@/lib/session-identity";
+import { useGateway } from "@/providers/GatewayContext";
 import type { SessionMention } from "@/lib/types";
 import { queuedPromptsStorageKey, publishStoredQueuePresence, publishTemporaryQueuePresence } from "@/lib/queued-guidance-presence";
 
@@ -329,16 +330,17 @@ export function useQueuedPrompt(
   { disabled, onSend, validate, onSendAttempt }: QueuedPromptDelivery,
   temporaryChatId?: string,
 ) {
-  const storageKey = queuedPromptsStorageKey(pendingQueueKey);
+  const gatewayScope = useGateway()?.scope;
+  const storageKey = queuedPromptsStorageKey(pendingQueueKey, gatewayScope);
   const store = useMemo(() => queuedPromptStoreFor(storageKey), [storageKey, temporaryChatId]);
   const snapshot = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const queuedPrompt = snapshot.prompt;
   const hasPrompt = !!queuedPrompt;
   useEffect(() => {
     if (!temporaryChatId) return;
-    publishTemporaryQueuePresence(temporaryChatId, hasPrompt);
-    return () => publishTemporaryQueuePresence(temporaryChatId, false);
-  }, [hasPrompt, temporaryChatId]);
+    publishTemporaryQueuePresence(temporaryChatId, hasPrompt, gatewayScope);
+    return () => publishTemporaryQueuePresence(temporaryChatId, false, gatewayScope);
+  }, [gatewayScope, hasPrompt, temporaryChatId]);
   const setQueuedPrompt = store.set;
   const interactionDisabled = disabled || snapshot.sending;
   const queuedPromptCounterRef = useRef(0);

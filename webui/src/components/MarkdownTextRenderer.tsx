@@ -49,7 +49,8 @@ import {
   splitFilePath,
 } from "@/components/FileReferenceChip";
 import { useLogoFallback } from "@/hooks/useLogoFallback";
-import { inferMediaKind } from "@/lib/media";
+import { gatewayMediaUrl, inferMediaKind } from "@/lib/media";
+import { useGateway } from "@/providers/GatewayContext";
 import { browserSafeFaviconUrls } from "@/lib/provider-brand";
 import { remarkCjkAutolinks } from "@/lib/remark-cjk-autolinks";
 import { remarkTexMath } from "@/lib/remark-tex-math";
@@ -624,6 +625,7 @@ export default function MarkdownTextRenderer({
     [blurActive, reducedMotion],
   );
 
+  const gatewayBase = useGateway()?.baseUrl;
   const [mathPlugin, setMathPlugin] = useState(() => loadedMathPlugin);
   const needsMath = /\$|\\[([]/.test(children);
   useEffect(() => {
@@ -701,8 +703,9 @@ export default function MarkdownTextRenderer({
           </pre>
         );
       },
-      a({ href, children: markdownChildren, node: _node, ...props }) {
+      a({ href: rawHref, children: markdownChildren, node: _node, ...props }) {
         void _node;
+        const href = gatewayMediaUrl(rawHref, gatewayBase);
         if (!href) {
           return <>{markdownChildren}</>;
         }
@@ -915,7 +918,7 @@ export default function MarkdownTextRenderer({
         );
       },
     }),
-    [onOpenFilePreview, documentPath, t],
+    [onOpenFilePreview, documentPath, gatewayBase, t],
   );
 
   const codeContextValue = useMemo(

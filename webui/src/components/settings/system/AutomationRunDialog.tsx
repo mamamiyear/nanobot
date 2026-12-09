@@ -1,3 +1,4 @@
+import type { GatewayAuth } from "@/lib/http";
 import { useEffect, useState } from "react";
 
 import { AutomationRunDialogView, type AutomationRunRecord } from "./AutomationRunDialogView";
@@ -5,7 +6,7 @@ import { fetchAutomationRunResult } from "@/lib/api";
 import type { SessionAutomationJob } from "@/lib/types";
 
 export function AutomationRunDialog({ token = "", job, run, locale, open, onOpenChange, onCloseAutoFocus }: {
-  token?: string;
+  token?: GatewayAuth;
   job: SessionAutomationJob;
   run: AutomationRunRecord;
   locale: string;

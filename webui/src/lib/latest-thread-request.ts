@@ -1,7 +1,8 @@
+import type { GatewayAuth } from "@/lib/http";
 import { fetchWebuiThread } from "./api";
 import type { NanobotClient } from "./nanobot-client";
 import type { WebuiThreadPersistedPayload } from "./types";
-import { webuiThreadCache } from "./webui-thread-cache";
+import { webuiThreadCacheFor } from "./webui-thread-cache";
 
 interface LatestThreadRequest {
   cached: WebuiThreadPersistedPayload | undefined;
@@ -22,7 +23,7 @@ function abortedRequest(): DOMException {
 /** Share only the canonical latest 40-event page within one authenticated host. */
 export function fetchLatestWebuiThread(
   client: NanobotClient,
-  token: string,
+  token: GatewayAuth,
   key: string,
   chatId: string | null,
   signal?: AbortSignal,
@@ -31,7 +32,7 @@ export function fetchLatestWebuiThread(
   const requests = requestsByClient.get(client) ?? new Map<string, LatestThreadRequest>();
   requestsByClient.set(client, requests);
   const requestKey = JSON.stringify([token, key]);
-  const cached = webuiThreadCache.get(key);
+  const cached = webuiThreadCacheFor(client).get(key);
   let request = requests.get(requestKey);
   if (!request || !request.shareable || request.controller.signal.aborted || request.cached !== cached) {
     const controller = new AbortController();

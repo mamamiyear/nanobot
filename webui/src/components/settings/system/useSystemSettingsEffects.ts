@@ -1,3 +1,4 @@
+import type { GatewayAuth } from "@/lib/http";
 import { useCallback, useEffect, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -19,7 +20,7 @@ interface SystemSettingsEffectsOptions {
   applyRestartState: (payload: Partial<RestartState>) => void;
   state: SystemSettingsState;
   activeSection: SettingsSectionKey;
-  getToken: () => string;
+  getToken: () => GatewayAuth;
   pageVisible: boolean;
 }
 

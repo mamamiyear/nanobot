@@ -1,3 +1,4 @@
+import type { GatewayAuth } from "@/lib/http";
 import { fetchProviderModels } from "@/lib/api";
 import type { ProviderModelsPayload } from "@/lib/types";
 
@@ -16,7 +17,7 @@ function catalogFailed(payload: ProviderModelsPayload): boolean {
     || payload.source === "stale" || payload.source === "fallback";
 }
 
-function createCatalog(token: string, provider: string, model?: string, preset?: string) {
+function createCatalog(token: GatewayAuth, provider: string, model?: string, preset?: string) {
   let snapshot: CatalogSnapshot = { payload: null, pending: false, failed: false };
   let request: Promise<void> | null = null;
   const listeners = new Set<() => void>();
@@ -63,7 +64,7 @@ type Catalog = ReturnType<typeof createCatalog>;
 // belonging to superseded configurations without persisting browser-side data.
 const catalogs = new WeakMap<object, Map<string, Catalog>>();
 
-export function getProviderModelCatalog(revision: object, token: string, provider: string, model?: string, preset?: string): Catalog {
+export function getProviderModelCatalog(revision: object, token: GatewayAuth, provider: string, model?: string, preset?: string): Catalog {
   let entries = catalogs.get(revision);
   if (!entries) {
     entries = new Map();

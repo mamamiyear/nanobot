@@ -4,6 +4,8 @@ import { Download } from "@/icons";
 
 import { cn } from "@/lib/utils";
 import type { LinkedAttachment } from "@/lib/inline-attachments";
+import { gatewayMediaUrl } from "@/lib/media";
+import { useGateway } from "@/providers/GatewayContext";
 import type { UIMediaAttachment } from "@/lib/types";
 import { ImageThumbnail } from "@/components/ImageGallery";
 import { ImageLightbox } from "@/components/ImageLightbox";
@@ -23,9 +25,10 @@ interface AttachmentTileProps {
 
 export function AttachmentTile({ attachment, className, inline = false, variant = "default", pending = false, edgeState = "solid", onSealEnd }: AttachmentTileProps) {
   const { t } = useTranslation();
-  const videoUrl = attachment.url;
+  const url = gatewayMediaUrl(attachment.url, useGateway()?.baseUrl);
+  const fromGateway = url !== attachment.url;
   const [failedUrl, setFailedUrl] = useState<string | undefined>(undefined);
-  const failed = !!videoUrl && failedUrl === videoUrl;
+  const failed = !!url && failedUrl === url;
   const [imageOpen, setImageOpen] = useState(false);
   const hasUrl = typeof attachment.url === "string" && attachment.url.length > 0;
   const label = attachmentLabel(attachment, t);
@@ -36,7 +39,7 @@ export function AttachmentTile({ attachment, className, inline = false, variant 
       <span className={cn("not-prose my-3 block max-w-full", className)}>
         <ImageThumbnail image={attachment}
           size={variant === "compact" ? "compact" : "large"} edgeState={edgeState} onSealEnd={onSealEnd}
-          onOpen={() => setImageOpen(true)} onError={() => setFailedUrl(attachment.url)} />
+          onOpen={() => setImageOpen(true)} onError={() => setFailedUrl(url)} />
         <ImageLightbox images={[attachment]} index={imageOpen ? 0 : null}
           onIndexChange={() => {}} onOpenChange={setImageOpen} />
       </span>
@@ -55,10 +58,11 @@ export function AttachmentTile({ attachment, className, inline = false, variant 
       >
         <video
           id={attachment.referenceId}
-          src={videoUrl}
+          src={url}
+          crossOrigin={fromGateway ? "anonymous" : undefined}
           controls
           preload="metadata"
-          onError={() => setFailedUrl(videoUrl)}
+          onError={() => setFailedUrl(url)}
           className={cn(
             "block w-full bg-[var(--media-ink)]",
             variant === "compact" ? "max-h-40" : "max-h-[26rem]",
@@ -74,7 +78,10 @@ export function AttachmentTile({ attachment, className, inline = false, variant 
   const isCompact = attachment.kind === "file";
   const available = hasUrl && !failed;
   const status = available ? undefined : pending ? t("message.delivery.sending") : t("message.attachmentUnavailable");
-  const download = available ? <a href={attachment.url} download={name} title={name}
+  const downloadUrl = fromGateway && url ? new URL(url) : null;
+  downloadUrl?.searchParams.set("download", attachment.name ?? "");
+  const download = available ? <a href={downloadUrl?.href ?? url} download={name} title={name}
+    referrerPolicy={fromGateway ? "no-referrer" : undefined}
     aria-label={t("message.downloadAttachment", { name })}
     className={cn(attachmentCardActionClassName, "text-muted-foreground hover:text-foreground")}>
     <Download aria-hidden className="size-4" />

@@ -62,6 +62,7 @@ nanobot gateway --verbose
 
 ## Related nanobot docs
 
+- [Deploy the WebUI on a static site](./deploy-static-webui.md)
 - [Deployment](../deployment.md)
 - [Multiple Instances](../multiple-instances.md)
 - [Configuration](../configuration.md)

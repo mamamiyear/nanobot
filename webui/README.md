@@ -117,6 +117,8 @@ This variable sets the HTTP target. Check the bootstrap response's `ws_url` when
 
 You usually do not need to run this by hand: `python -m build` invokes the WebUI build automatically when packaging the wheel.
 
+To publish the output independently and connect to multiple Gateways, follow [static WebUI deployment](../docs/guides/deploy-static-webui.md).
+
 If you want to preview the production bundle locally without rebuilding the wheel:
 
 ```bash

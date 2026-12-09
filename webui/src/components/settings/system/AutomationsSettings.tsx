@@ -1,3 +1,4 @@
+import type { GatewayAuth } from "@/lib/http";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { LoadingRing } from "@/components/ui/loading-ring";
@@ -74,7 +75,7 @@ export function AutomationsSettings({
   returnToDetailJob = null, onReturnToDetailHandled,
   onChangeChat,
 }: {
-  token?: string;
+  token?: GatewayAuth;
   payload: AutomationsPayload | null;
   titleOverrides?: Record<string, string>;
   sessions?: ChatSummary[];
@@ -478,7 +479,7 @@ export function AutomationDetailDialog({
   onRequestDelete,
   onCloseAutoFocus,
 }: {
-  token?: string;
+  token?: GatewayAuth;
   chatNames?: AutomationChatNames;
   onChangeChat?: ChangeAutomationChat;
   job: SessionAutomationJob | null;

@@ -1090,10 +1090,9 @@ describe("ThreadShell", () => {
       await resetThreadSubtest();
 
       const scopeClient = makeClient();
-      const scopedStore = new ComposerDraftStore([
-        ["websocket:draft-a", { text: "draft A", attachments: [], sessionMentions: [], quotedContext: "quote A" }],
-        ["websocket:draft-b", { text: "draft B", attachments: [], sessionMentions: [], quotedContext: "quote B" }],
-      ]);
+      const scopedStore = new ComposerDraftStore();
+      scopedStore.set("websocket:draft-a", { text: "draft A", attachments: [], sessionMentions: [], quotedContext: "quote A" });
+      scopedStore.set("websocket:draft-b", { text: "draft B", attachments: [], sessionMentions: [], quotedContext: "quote B" });
       const scopedShell = (chatId: string) => wrap(scopeClient, (
         <ThreadShell session={session(chatId)} title="Draft test" temporary={temporary}
           draftStore={scopedStore} onToggleSidebar={() => {}} />

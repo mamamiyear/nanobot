@@ -23,6 +23,24 @@ afterEach(() => {
 });
 
 describe("composer draft storage", () => {
+  it("isolates pending writes and newer drafts from another tab by gateway", () => {
+    vi.useFakeTimers();
+    const first = new ComposerDraftStore("first");
+    const second = new ComposerDraftStore("second");
+    first.set(key, draft, true);
+    second.set(key, { ...draft, text: "other gateway" }, true);
+    clearStoredComposerDrafts("first");
+    vi.advanceTimersByTime(COMPOSER_DRAFT_PERSIST_DEBOUNCE_MS);
+    expect(new ComposerDraftStore("first").get(key, true)).toBeUndefined();
+    expect(new ComposerDraftStore("second").get(key, true)?.text).toBe("other gateway");
+    const otherTab = new ComposerDraftStore("second");
+    otherTab.set(key, { ...draft, text: "newer" }, true);
+    otherTab.flush();
+    second.discard(key);
+    expect(new ComposerDraftStore("second").get(key, true)?.text).toBe("newer");
+    clearStoredComposerDrafts("second");
+  });
+
   it("restores drafts across stores, tracks identity on edits, and preserves mixed and v1 local attachment order", () => {
     const store = new ComposerDraftStore();
     store.set(key, draft, true);

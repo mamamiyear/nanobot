@@ -48,4 +48,15 @@ describe("index.html", () => {
     expect(manifest.color_scheme_dark?.background_color).toBe("#303030");
     expect(manifest.color_scheme_dark?.theme_color).toBe("#303030");
   });
+
+  it("resolves installed app icons relative to the manifest's hosting prefix", () => {
+    const manifest = JSON.parse(readFileSync(resolve(process.cwd(), "public/manifest.json"), "utf8")) as {
+      icons: Array<{ src: string }>;
+    };
+    const prefix = "https://webui.example/nanobot/";
+    const manifestUrl = new URL("manifest.json", prefix);
+    for (const icon of manifest.icons) {
+      expect(new URL(icon.src, manifestUrl).href.startsWith(`${prefix}brand/`)).toBe(true);
+    }
+  });
 });

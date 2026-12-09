@@ -1,3 +1,4 @@
+import type { GatewayAuth } from "@/lib/http";
 import { useEffect, useId, useMemo, useRef, useState, type ComponentProps } from "react";
 import { Check, CircleAlert, Hexagon, Pencil, Plus } from "@/icons";
 import { useTranslation } from "react-i18next";
@@ -175,7 +176,7 @@ export function ModelIdPicker({
   providerSigningIn = false,
   onChange,
 }: {
-  token: string;
+  token: GatewayAuth;
   settings: SettingsPayload;
   provider: string;
   models?: string[];

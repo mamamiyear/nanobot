@@ -1,3 +1,4 @@
+import type { GatewayAuth } from "@/lib/http";
 import { useEffect, useState } from "react";
 
 import { fetchSkills } from "@/lib/api";
@@ -10,7 +11,7 @@ type SkillsState =
 
 const EMPTY_SKILLS: SkillSummary[] = [];
 
-export function useSkills(getToken: () => string) {
+export function useSkills(getToken: () => GatewayAuth) {
   const [state, setState] = useState<SkillsState>({ status: "loading", skills: null });
 
   useEffect(() => {

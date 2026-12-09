@@ -7,15 +7,17 @@ import {
   type ReactNode,
 } from "react";
 
+import type { GatewayAuth } from "@/lib/http";
 import type { NanobotClient } from "@/lib/nanobot-client";
 import type { WebUIIngressLimits } from "@/lib/types";
 import { VersionCheckProvider } from "@/providers/VersionCheckProvider";
 import { UpdateFlowProvider } from "@/providers/UpdateFlowProvider";
+import { GatewayContext } from "@/providers/GatewayContext";
 
 interface ClientContextValue {
   client: NanobotClient;
-  token: string;
-  getToken: () => string;
+  token: GatewayAuth;
+  getToken: () => GatewayAuth;
   modelName: string | null;
   ingressLimits: WebUIIngressLimits | null;
   webuiCapabilities: string[];
@@ -33,7 +35,7 @@ export function ClientProvider({
   children,
 }: {
   client: NanobotClient;
-  token: string;
+  token: GatewayAuth;
   modelName?: string | null;
   ingressLimits?: WebUIIngressLimits | null;
   webuiCapabilities?: string[];
@@ -50,17 +52,18 @@ export function ClientProvider({
 
   return (
     <ClientContext.Provider value={value}>
-      <VersionCheckProvider token={token} client={client}
-        channels={allowUpdateFlow && webuiCapabilities.includes("webui.update-channels.v1")}>
-        <UpdateFlowProvider client={client} token={token} enabled={allowUpdateFlow && webuiCapabilities.includes("webui.update-flow.v1")}
-          canSettleHandoff={webuiCapabilities.includes("webui.update-jobs.settle-handoff.v1")}>
-          {children}
-        </UpdateFlowProvider>
-      </VersionCheckProvider>
+      <GatewayContext.Provider value={client.gateway}>
+        <VersionCheckProvider token={token} client={client}
+          channels={allowUpdateFlow && webuiCapabilities.includes("webui.update-channels.v1")}>
+          <UpdateFlowProvider client={client} token={token} enabled={allowUpdateFlow && webuiCapabilities.includes("webui.update-flow.v1")}
+            canSettleHandoff={webuiCapabilities.includes("webui.update-jobs.settle-handoff.v1")}>
+            {children}
+          </UpdateFlowProvider>
+        </VersionCheckProvider>
+      </GatewayContext.Provider>
     </ClientContext.Provider>
   );
 }
-
 export function useClient(): ClientContextValue {
   const ctx = useContext(ClientContext);
   if (!ctx) {

@@ -54,6 +54,7 @@ from nanobot.webui.channel_history import (
     has_public_channel_history,
     read_channel_history,
 )
+from nanobot.webui.cors import allowed_origin
 from nanobot.webui.file_preview import (
     WebUIFilePreviewError,
     file_preview_availability_payload,
@@ -733,8 +734,13 @@ class GatewayHTTPHandler:
             if secret:
                 if not _issue_route_secret_matches(request.headers, secret):
                     return _http_error(401, "Unauthorized")
-            elif not is_local_browser:
-                return _http_error(403, "bootstrap is localhost-only")
+            else:
+                cors_origin = (
+                    not terminal_probe and bool(self.config.webui_allowed_origins)
+                    and allowed_origin(self.config.webui_allowed_origins, request.headers.get_all("Origin")) is not None
+                )
+                if not is_local_browser or cors_origin:
+                    return _http_error(403, "bootstrap is localhost-only")
 
         terminal = self.gateway_identity()
         if terminal_probe:

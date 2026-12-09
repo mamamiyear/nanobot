@@ -1,5 +1,9 @@
 import type { UIMediaAttachment, UIMediaKind } from "@/lib/types";
 
+export function gatewayMediaUrl(url: string | undefined, baseUrl?: string): string | undefined {
+  return baseUrl && url?.startsWith("/api/media/") ? baseUrl + url : url;
+}
+
 const IMAGE_EXTENSIONS = new Set([
   ".png",
   ".jpg",

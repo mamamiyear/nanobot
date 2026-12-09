@@ -97,6 +97,7 @@ export function uploadCapability(value: unknown): UploadCapability | null {
 export async function uploadAttachments(
   drafts: readonly DraftAttachment[], capability: UploadCapability | null,
   baseUrl: string, stillConnected: () => boolean,
+  gateway?: { baseUrl: string; signal: AbortSignal },
 ): Promise<AttachmentReference[]> {
   const references: AttachmentReference[] = [];
   for (const draft of drafts) {
@@ -106,7 +107,8 @@ export async function uploadAttachments(
       continue;
     }
     if (!capability) throw new Error("Attachment upload connection is not ready");
-    const url = new URL(capability.path, baseUrl.replace(/^ws:/, "http:").replace(/^wss:/, "https:"));
+    const url = gateway ? new URL(gateway.baseUrl + capability.path)
+      : new URL(capability.path, baseUrl.replace(/^ws:/, "http:").replace(/^wss:/, "https:"));
     if (!["http:", "https:"].includes(url.protocol)) throw new Error("HTTP upload is unavailable");
     // Never send capabilities across redirects or forward URL credentials.
     url.search = "";
@@ -116,15 +118,16 @@ export async function uploadAttachments(
     if (!match?.[1] || !match[2]) throw new Error("Invalid attachment preview");
     const raw = atob(match[2]);
     const bytes = Uint8Array.from(raw, (character) => character.charCodeAt(0));
+    const timeout = AbortSignal.timeout(UPLOAD_REQUEST_TIMEOUT_MS);
     const response = await fetch(url, {
-      method: "POST", redirect: "error", credentials: "same-origin",
+      method: "POST", redirect: "error", credentials: gateway ? "omit" : "same-origin",
       headers: {
         Authorization: `Bearer ${capability.token}`,
         "Content-Type": match[1],
         ...(draft.name ? { "X-Attachment-Name": encodeURIComponent(draft.name) } : {}),
       },
       body: new Blob([bytes], { type: match[1] }),
-      signal: AbortSignal.timeout(UPLOAD_REQUEST_TIMEOUT_MS),
+      signal: gateway ? AbortSignal.any([gateway.signal, timeout]) : timeout,
     });
     if (!response.ok) throw new Error(`Attachment upload failed (${response.status})`);
     const result: unknown = await response.json();

@@ -1,3 +1,4 @@
+import type { GatewayAuth } from "@/lib/http";
 import {
   CancelledTaskIcon,
   ErrorTaskIcon,
@@ -36,7 +37,7 @@ export { useSubagentTasks };
 interface SubagentTasksProviderProps {
   client: Pick<NanobotClient, "requestMutation" | "onChat" | "onStatus">;
   sessionKey: string | null;
-  token: string;
+  token: GatewayAuth;
   enabled: boolean;
   liveEvents: boolean;
   historyEnabled?: boolean;

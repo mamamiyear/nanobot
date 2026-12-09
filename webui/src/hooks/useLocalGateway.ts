@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   BootstrapAuthRequiredError,
   clearSavedSecret,
@@ -7,20 +7,25 @@ import {
   fetchBootstrap,
   loadSavedSecret,
   saveSecret,
+  WebUIContractError,
 } from "@/lib/bootstrap";
 import { takePrefetchedBootstrap } from "@/lib/bootstrap-prefetch";
+import { botStorageScope } from "@/lib/bots";
 import { clearStoredComposerDrafts } from "@/lib/composer-draft";
+import { gatewayStorageKey } from "@/lib/gateway-storage";
+import type { GatewayAuth } from "@/lib/http";
 import { NanobotClient } from "@/lib/nanobot-client";
 import { activateReloadCache, clearReloadCache } from "@/lib/reload-cache";
 import { createRuntimeHost, isNativeRuntime, toRuntimeSurface } from "@/lib/runtime";
 import type { BootstrapResponse, RuntimeSurface } from "@/lib/types";
 import { webuiThreadCache } from "@/lib/webui-thread-cache";
 import { RESTART_ROUTE_KEY, RESTART_STARTED_KEY, rememberRestartRoute } from "@/shell-route";
+import type { BotConfig } from "../../bot-config";
 
 type ReadyGateway = {
   status: "ready";
   client: NanobotClient;
-  token: string;
+  token: GatewayAuth;
   tokenExpiresAt: number | null;
   modelName: string | null;
   ingressLimits: BootstrapResponse["limits"] | null;
@@ -29,7 +34,7 @@ type ReadyGateway = {
 };
 
 type GatewayState = ReadyGateway | { status: "loading" } | { status: "auth" }
-  | { status: "error"; message: string };
+  | { status: "error"; message: string; compatibility?: WebUIContractError["kind"] };
 
 function bootstrapCredentials(boot: BootstrapResponse, fallbackSurface: RuntimeSurface) {
   const capabilities = boot.terminal?.webui?.capabilities;
@@ -53,45 +58,67 @@ function isBootstrapAuthRequired(error: unknown): boolean {
   return msg.includes("HTTP 401") || msg.includes("HTTP 403");
 }
 
-function clearGatewayCaches() {
-  clearReloadCache();
-  clearStoredComposerDrafts();
-  webuiThreadCache.clear();
+function clearGatewayCaches(scope?: string) {
+  clearReloadCache(scope);
+  clearStoredComposerDrafts(scope);
+  if (!scope) webuiThreadCache.clear();
 }
 
-/** Owns the local socket and credentials; remote panes have separate clients. */
-export function useLocalGateway(prefetchChat: () => void) {
+/** Owns one Gateway connection for the lifetime of the mounted application. */
+export function useLocalGateway(prefetchChat: () => void, bot?: BotConfig) {
   const [state, setState] = useState<GatewayState>({ status: "loading" });
   const owner = useRef<NanobotClient | null>(null);
   const attempt = useRef(0);
+  const lifetime = useRef<AbortController | null>(null);
+  const baseUrl = bot?.apiBaseUrl ?? "";
+  const scope = bot ? botStorageScope(bot) : undefined;
 
-  const closeClient = useCallback(() => {
+  const closeGateway = useCallback(() => {
+    lifetime.current?.abort();
+    lifetime.current = null;
     const client = owner.current;
     owner.current = null;
     client?.close();
   }, []);
 
+  const signInAgain = useCallback(() => {
+    closeGateway();
+    clearGatewayCaches(scope);
+    setState({ status: "auth" });
+  }, [closeGateway, scope]);
+
+  const showGatewayError = useCallback((error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error);
+    const compatibility = baseUrl && error instanceof WebUIContractError ? error.kind : undefined;
+    if (compatibility) closeGateway();
+    setState({ status: "error", message, compatibility });
+  }, [baseUrl, closeGateway]);
+
   const refreshClient = useCallback(async (
     client: NanobotClient, secret: string, fallbackSurface: RuntimeSurface, signal?: AbortSignal,
   ) => {
     if (owner.current !== client) throw new DOMException("Gateway client changed", "AbortError");
-    const boot = await fetchBootstrap("", secret);
+    const gateway = client.gateway;
+    const boot = gateway ? await fetchBootstrap(baseUrl, secret, undefined,
+      signal ? AbortSignal.any([gateway.signal, signal]) : gateway.signal) : await fetchBootstrap("", secret);
     signal?.throwIfAborted();
     if (owner.current !== client) throw new DOMException("Gateway client changed", "AbortError");
-    const url = deriveWsUrl(boot.ws_path, boot.token, boot.ws_url);
+    const url = gateway ? deriveWsUrl(boot.ws_path, boot.token, boot.ws_url, baseUrl)
+      : deriveWsUrl(boot.ws_path, boot.token, boot.ws_url);
     const credentials = bootstrapCredentials(boot, fallbackSurface);
     const host = createRuntimeHost(credentials.runtimeSurface, boot.runtime_capabilities);
-    if (host.socketFactory) client.updateUrl(url, host.socketFactory);
+    if (!gateway && host.socketFactory) client.updateUrl(url, host.socketFactory);
     else client.updateUrl(url);
     client.updateMaxFrameBytes(boot.limits?.transport.max_frame_bytes);
     setState((current) => current.status === "ready" && current.client === client ? {
       ...current,
       ...credentials,
+      token: gateway ? { ...gateway, token: credentials.token } : credentials.token,
       modelName: boot.model_name ?? current.modelName,
       ingressLimits: boot.limits ?? current.ingressLimits,
     } : current);
     return { token: credentials.token, url };
-  }, []);
+  }, [baseUrl]);
 
   const secretRef = useRef("");
   const bootstrapWithSecret = useCallback((
@@ -100,25 +127,36 @@ export function useLocalGateway(prefetchChat: () => void) {
     prefetchedPromise?: Promise<BootstrapResponse>,
   ) => {
     const generation = ++attempt.current;
+    closeGateway();
+    const controller = new AbortController();
+    lifetime.current = controller;
+    const gateway = scope ? { baseUrl, scope, signal: controller.signal } : undefined;
     prefetchChat();
     if (!onAuthRejected) setState({ status: "loading" });
     void (async () => {
       try {
-        const boot = await (prefetchedPromise ?? fetchBootstrap("", secret));
+        const boot = gateway ? await fetchBootstrap(baseUrl, secret, undefined, controller.signal)
+          : await (prefetchedPromise ?? fetchBootstrap("", secret));
         if (generation !== attempt.current) return;
-        if (secret) saveSecret(secret);
-        const url = deriveWsUrl(boot.ws_path, boot.token, boot.ws_url);
-        activateReloadCache(url);
+        if (secret) saveSecret(secret, scope);
+        const url = gateway ? deriveWsUrl(boot.ws_path, boot.token, boot.ws_url, baseUrl)
+          : deriveWsUrl(boot.ws_path, boot.token, boot.ws_url);
+        if (!gateway) activateReloadCache(url);
         const credentials = bootstrapCredentials(boot, "browser");
         const host = createRuntimeHost(credentials.runtimeSurface, boot.runtime_capabilities);
         const client: NanobotClient = new NanobotClient({
           url,
           maxFrameBytes: boot.limits?.transport.max_frame_bytes,
-          socketFactory: host.socketFactory,
+          socketFactory: gateway ? undefined : host.socketFactory,
+          gateway,
           onReauth: async (signal) => {
             try {
               return (await refreshClient(client, secret, credentials.runtimeSurface, signal)).url;
-            } catch {
+            } catch (error) {
+              if (gateway && !signal.aborted && owner.current === client) {
+                if (isBootstrapAuthRequired(error)) signInAgain();
+                else if (error instanceof WebUIContractError) showGatewayError(error);
+              }
               return null;
             }
           },
@@ -127,40 +165,43 @@ export function useLocalGateway(prefetchChat: () => void) {
         owner.current = client;
         client.connect();
         setState({ status: "ready", client, ...credentials,
+          token: gateway ? { ...gateway, token: credentials.token } : credentials.token,
           modelName: boot.model_name ?? null, ingressLimits: boot.limits ?? null });
       } catch (error) {
         if (generation !== attempt.current) return;
         if (isBootstrapAuthRequired(error)) {
-          clearGatewayCaches();
+          clearGatewayCaches(scope);
           if (onAuthRejected) onAuthRejected();
           else setState({ status: "auth" });
         } else {
-          setState({ status: "error", message: error instanceof Error ? error.message : String(error) });
+          showGatewayError(error);
         }
       }
     })();
-  }, [prefetchChat, refreshClient]);
+  }, [baseUrl, closeGateway, prefetchChat, refreshClient, scope, showGatewayError, signInAgain]);
 
   useEffect(() => {
-    const prefetched = takePrefetchedBootstrap();
-    if (prefetched) {
-      bootstrapWithSecret(prefetched.secret, undefined, prefetched.promise);
-    } else {
-      bootstrapWithSecret(consumeUrlBootstrapSecret() || loadSavedSecret());
+    if (scope) {
+      consumeUrlBootstrapSecret();
+      bootstrapWithSecret(loadSavedSecret(scope));
+      return;
     }
+    const prefetched = takePrefetchedBootstrap();
+    if (prefetched) bootstrapWithSecret(prefetched.secret, undefined, prefetched.promise);
+    else bootstrapWithSecret(consumeUrlBootstrapSecret() || loadSavedSecret());
+
     const handleHashChange = () => {
       const secret = consumeUrlBootstrapSecret();
-      if (!secret) return;
-      closeClient();
-      bootstrapWithSecret(secret);
+      if (secret) bootstrapWithSecret(secret);
     };
     window.addEventListener("hashchange", handleHashChange);
-    return () => {
-      window.removeEventListener("hashchange", handleHashChange);
-      ++attempt.current;
-      closeClient();
-    };
-  }, [bootstrapWithSecret, closeClient]);
+    return () => window.removeEventListener("hashchange", handleHashChange);
+  }, [bootstrapWithSecret, scope]);
+
+  useLayoutEffect(() => () => {
+    ++attempt.current;
+    closeGateway();
+  }, [closeGateway]);
 
   const client = state.status === "ready" ? state.client : null;
   const expiresAt = state.status === "ready" ? state.tokenExpiresAt : null;
@@ -172,17 +213,16 @@ export function useLocalGateway(prefetchChat: () => void) {
       try {
         await refreshClient(client, secretRef.current, runtimeSurface, controller.signal);
       } catch (error) {
-        if (controller.signal.aborted || owner.current !== client || !isBootstrapAuthRequired(error)) return;
-        closeClient();
-        clearGatewayCaches();
-        setState({ status: "auth" });
+        if (controller.signal.aborted || owner.current !== client) return;
+        if (isBootstrapAuthRequired(error)) signInAgain();
+        else if (client.gateway && error instanceof WebUIContractError) showGatewayError(error);
       }
     }, tokenRefreshDelayMs(expiresAt));
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [client, closeClient, expiresAt, refreshClient, runtimeSurface]);
+  }, [client, expiresAt, refreshClient, runtimeSurface, showGatewayError, signInAgain]);
 
   const changeModelName = useCallback((modelName: string | null) => {
     setState((current) => current.status === "ready" ? { ...current, modelName } : current);
@@ -190,19 +230,19 @@ export function useLocalGateway(prefetchChat: () => void) {
 
   const logout = useCallback(() => {
     ++attempt.current;
-    closeClient();
-    clearSavedSecret();
-    clearGatewayCaches();
-    setState({ status: "auth" });
-  }, [closeClient]);
+    clearSavedSecret(scope);
+    signInAgain();
+  }, [scope, signInAgain]);
+
+  const retry = useCallback(() => bootstrapWithSecret(loadSavedSecret(scope)), [bootstrapWithSecret, scope]);
 
   const restartEngine = useCallback(async () => {
     const host = createRuntimeHost(runtimeSurface);
     if (!client || !host.restartEngine) throw new Error("native engine restart is unavailable");
     const secret = secretRef.current;
-    rememberRestartRoute();
+    rememberRestartRoute(scope);
     try {
-      window.localStorage.setItem(RESTART_STARTED_KEY, String(Date.now()));
+      window.localStorage.setItem(gatewayStorageKey(RESTART_STARTED_KEY, scope), String(Date.now()));
     } catch {
       // ignore storage errors
     }
@@ -211,13 +251,13 @@ export function useLocalGateway(prefetchChat: () => void) {
       return (await refreshClient(client, secret, runtimeSurface)).token;
     } finally {
       try {
-        window.localStorage.removeItem(RESTART_STARTED_KEY);
-        window.localStorage.removeItem(RESTART_ROUTE_KEY);
+        window.localStorage.removeItem(gatewayStorageKey(RESTART_STARTED_KEY, scope));
+        window.localStorage.removeItem(gatewayStorageKey(RESTART_ROUTE_KEY, scope));
       } catch {
         // ignore storage errors
       }
     }
-  }, [client, refreshClient, runtimeSurface]);
+  }, [client, refreshClient, runtimeSurface, scope]);
 
-  return { state, bootstrapWithSecret, changeModelName, logout, restartEngine };
+  return { state, bootstrapWithSecret, changeModelName, logout, restartEngine, retry };
 }

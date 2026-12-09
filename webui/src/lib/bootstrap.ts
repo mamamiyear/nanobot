@@ -1,5 +1,6 @@
 import type { BootstrapResponse } from "./types";
 import { fetchWithTimeout } from "./http";
+import { gatewayStorageKey } from "./gateway-storage";
 
 const SECRET_STORAGE_KEY = "nanobot-webui.bootstrap-secret";
 const URL_SECRET_PARAM = "bootstrapSecret";
@@ -11,26 +12,45 @@ export class BootstrapAuthRequiredError extends Error {
   }
 }
 
-export function loadSavedSecret(): string {
+export class WebUIContractError extends Error {
+  constructor(readonly kind: "unknown" | "update_client" | "update_host") {
+    super(`Gateway WebUI compatibility: ${kind}`);
+  }
+}
+
+function checkWebUIContract(contract: NonNullable<BootstrapResponse["terminal"]>["webui"]): void {
+  // Same protocol and core capability used by the Gateway's local-client contract.
+  const version = 1;
+  const { min_protocol: min, max_protocol: max, capabilities } = contract ?? {};
+  if (typeof min !== "number" || typeof max !== "number" || !Number.isSafeInteger(min)
+    || !Number.isSafeInteger(max) || min < 1 || min > max
+    || !Array.isArray(capabilities) || !capabilities.every((capability) => typeof capability === "string")) {
+    throw new WebUIContractError("unknown");
+  }
+  if (min > version) throw new WebUIContractError("update_client");
+  if (max < version || !capabilities.includes("webui.core.v1")) throw new WebUIContractError("update_host");
+}
+
+export function loadSavedSecret(scope?: string): string {
   if (typeof window === "undefined") return "";
   try {
-    return window.localStorage.getItem(SECRET_STORAGE_KEY) ?? "";
+    return window.localStorage.getItem(gatewayStorageKey(SECRET_STORAGE_KEY, scope)) ?? "";
   } catch {
     return "";
   }
 }
 
-export function saveSecret(secret: string): void {
+export function saveSecret(secret: string, scope?: string): void {
   try {
-    window.localStorage.setItem(SECRET_STORAGE_KEY, secret);
+    window.localStorage.setItem(gatewayStorageKey(SECRET_STORAGE_KEY, scope), secret);
   } catch {
     // ignore storage errors (private mode, etc.)
   }
 }
 
-export function clearSavedSecret(): void {
+export function clearSavedSecret(scope?: string): void {
   try {
-    window.localStorage.removeItem(SECRET_STORAGE_KEY);
+    window.localStorage.removeItem(gatewayStorageKey(SECRET_STORAGE_KEY, scope));
   } catch {
     // ignore
   }
@@ -67,6 +87,7 @@ export async function fetchBootstrap(
   baseUrl: string = "",
   secret: string = "",
   timeoutMs?: number,
+  signal?: AbortSignal,
 ): Promise<BootstrapResponse> {
   const headers: Record<string, string> = {};
   if (secret) {
@@ -74,8 +95,9 @@ export async function fetchBootstrap(
   }
   const res = await fetchWithTimeout(`${baseUrl}/webui/bootstrap`, {
     method: "GET",
-    credentials: "same-origin",
+    ...(baseUrl ? { credentials: "omit", redirect: "error" } : { credentials: "same-origin" }),
     headers,
+    signal,
   }, timeoutMs);
   if (!res.ok) {
     if (res.status === 401 || res.status === 403) {
@@ -87,6 +109,7 @@ export async function fetchBootstrap(
   if (!body.ws_path) {
     throw new Error("bootstrap response missing ws_path");
   }
+  if (baseUrl) checkWebUIContract(body.terminal?.webui);
   return body;
 }
 
@@ -101,9 +124,27 @@ export function deriveWsUrl(
   wsPath: string,
   token: string | null | undefined,
   wsUrl?: string | null,
+  baseUrl?: string,
 ): string {
   const query = token ? `?token=${encodeURIComponent(token)}` : "";
   const path = wsPath && wsPath.startsWith("/") ? wsPath : `/${wsPath || ""}`;
+  if (baseUrl) {
+    let url: URL | undefined;
+    if (wsUrl && /^wss?:\/\//i.test(wsUrl)) {
+      try {
+        const advertised = new URL(wsUrl);
+        if (!advertised.username && !advertised.password && !advertised.hash) url = advertised;
+      } catch {
+        // Use the configured Gateway and the registered path.
+      }
+    }
+    if (!url) {
+      url = new URL(`${baseUrl}${path}`);
+      url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+    }
+    if (token) url.searchParams.set("token", token);
+    return url.href;
+  }
   if (typeof window !== "undefined" && window.location.port === "5173") {
     const host = window.location.hostname.includes(":")
       ? `[${window.location.hostname}]`

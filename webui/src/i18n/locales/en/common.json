@@ -413,6 +413,7 @@
     "disconnectedPlaceholder": "Connection interrupted. Copy any content you need or close this temporary chat."
   },
   "sidebar": {
+    "selectBot": "Switch bot ({{name}})",
     "newChat": "New topic",
     "searchAria": "Search",
     "searchPlaceholder": "Search loaded content",

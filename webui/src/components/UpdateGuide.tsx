@@ -1,3 +1,4 @@
+import type { GatewayAuth } from "@/lib/http";
 import { useEffect, useRef, useState } from "react";
 import { LoadingRing } from "@/components/ui/loading-ring";
 import { AnimatedPresencePanel, BlurMorph, MorphCopyIcon } from "@/components/ui/motion-primitives";
@@ -38,7 +39,7 @@ function CopyCommandBlock({ command, label }: { command: string; label: string }
 /** Display and copy only. The package manager/deployment remains the owner. */
 export function UpdateGuide({ guide, token, targetVersion, docsHref, onClose }: {
   guide: Guide;
-  token: string;
+  token: GatewayAuth;
   targetVersion: string;
   docsHref: string;
   onClose: () => void;

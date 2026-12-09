@@ -661,7 +661,7 @@ export interface SidebarStatePayload {
 
 export interface BootstrapResponse {
   terminal?: {
-    webui?: { capabilities?: string[] };
+    webui?: { min_protocol?: number; max_protocol?: number; capabilities?: string[] };
   };
   token?: string;
   api_token?: string;

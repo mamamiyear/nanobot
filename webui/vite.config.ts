@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { SETTINGS_SECTION_KEYS } from "./src/components/settings/contracts";
 import { readStartupLayout, StartupSkeleton } from "./src/components/StartupSkeleton";
 import { componentGallery } from "./src/dev/gallery/inventory-plugin";
+import { parseBotsConfig } from "./bot-config";
 
 function startupSkeleton(): Plugin {
   return {
@@ -32,6 +33,26 @@ function startupSkeleton(): Plugin {
           .replace("<!--startup-script-->", `<script>${initialize}</script>`)
           .replace(/<link rel="stylesheet"/g, '<link rel="preload" as="style" data-app-stylesheet');
       },
+    },
+  };
+}
+
+function webuiManifest(): Plugin {
+  let base = "/";
+  return {
+    name: "nanobot-webui-manifest",
+    apply: "build",
+    configResolved(config) {
+      base = config.base;
+    },
+    generateBundle() {
+      if (base === "/") return;
+      const manifest = JSON.parse(readFileSync(path.resolve(__dirname, "public/manifest.json"), "utf8"));
+      this.emitFile({
+        type: "asset",
+        fileName: "manifest.json",
+        source: JSON.stringify({ ...manifest, start_url: "./index.html", scope: "./" }, null, 2),
+      });
     },
   };
 }
@@ -179,11 +200,13 @@ export function webuiManualChunk(id: string): string | undefined {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
+  const bots = parseBotsConfig(loadEnv(mode, __dirname, "VITE_NANOBOT_BOTS").VITE_NANOBOT_BOTS);
   const target = env.NANOBOT_API_URL ?? "http://127.0.0.1:8765";
   const hmrPath = "/__nanobot_vite_hmr";
 
   return {
-    plugins: [react(), startupSkeleton(), componentGallery(path.resolve(__dirname, "..")), guardWebuiChunkBoundaries(), gzipWebuiAssets()],
+    plugins: [react(), startupSkeleton(), webuiManifest(), componentGallery(path.resolve(__dirname, "..")), guardWebuiChunkBoundaries(), gzipWebuiAssets()],
+    define: { __NANOBOT_BOTS__: JSON.stringify(bots) },
     resolve: {
       alias: {
         "@": path.resolve(__dirname, "./src"),

@@ -10,6 +10,8 @@ import { useOverlaySurfaceRef } from "@/lib/dom-overlays";
 import { cn } from "@/lib/utils";
 import type { UIImage } from "@/lib/types";
 import { ZoomableImage } from "@/components/ZoomableImage";
+import { gatewayMediaUrl } from "@/lib/media";
+import { useGateway } from "@/providers/GatewayContext";
 
 function LightboxSlideStage({
   slideKey,
@@ -70,6 +72,7 @@ export function ImageLightbox({
   onOpenChange,
 }: ImageLightboxProps) {
   const { t } = useTranslation();
+  const gatewayBase = useGateway()?.baseUrl;
   const total = images.length;
   const selected = useMemo(() => {
     const image = index !== null ? images[index] : null;
@@ -211,7 +214,8 @@ export function ImageLightbox({
 
           <div aria-hidden className="hidden">
             {preload.map((img, i) => (
-              <img key={`${img.url}-${i}`} src={img.url} alt="" />
+              <img key={`${img.url}-${i}`} src={gatewayMediaUrl(img.url, gatewayBase)} alt=""
+                crossOrigin={gatewayBase && img.url?.startsWith("/api/media/") ? "anonymous" : undefined} />
             ))}
           </div>
         </DialogPrimitive.Content>

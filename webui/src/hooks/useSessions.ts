@@ -7,7 +7,7 @@ import {
   deleteSession as apiDeleteSession,
   listSessions,
 } from "@/lib/api";
-import { webuiThreadCache } from "@/lib/webui-thread-cache";
+import { webuiThreadCacheFor } from "@/lib/webui-thread-cache";
 import { readReloadSessions, writeReloadCache } from "@/lib/reload-cache";
 import type {
   ChatSummary,
@@ -38,7 +38,8 @@ export function useSessions(includeArchived = false): {
   forgetOptimisticChats: (keys: string[]) => Set<string>;
 } {
   const { client, token } = useClient();
-  const [sessions, setSessions] = useState<ChatSummary[]>(readReloadSessions);
+  const gatewayScope = client.gateway?.scope;
+  const [sessions, setSessions] = useState<ChatSummary[]>(() => readReloadSessions(gatewayScope));
   const [archivesLoaded, setArchivesLoaded] = useState(false);
   const includeArchive = useRef(includeArchived);
   includeArchive.current = includeArchived;
@@ -60,8 +61,8 @@ export function useSessions(includeArchived = false): {
   }, [client, sessions]);
 
   useEffect(() => {
-    if (sessions.length || !loading) writeReloadCache("activeSessions", sessions.filter(row => !row.archived).slice(0, 200));
-  }, [sessions, loading]);
+    if (sessions.length || !loading) writeReloadCache("activeSessions", sessions.filter(row => !row.archived).slice(0, 200), gatewayScope);
+  }, [sessions, loading, gatewayScope]);
 
   const refresh = useCallback((): Promise<void> => {
     refreshPendingRef.current = true;
@@ -214,7 +215,7 @@ export function useSessions(includeArchived = false): {
       const result = await apiDeleteSession(client, key, options);
       if (result.blocked_by_automations || (!result.deleted && !optimistic)) return result;
       optimisticKeysRef.current.delete(key);
-      webuiThreadCache.delete(key);
+      webuiThreadCacheFor(client).delete(key);
       setSessions((prev) => prev.filter((s) => s.key !== key));
       // The gateway may have restarted and forgotten an unpersisted chat's
       // draft scope, but removing that optimistic session is still a deletion.

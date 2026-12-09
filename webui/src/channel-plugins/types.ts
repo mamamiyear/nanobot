@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import type { GatewayAuth } from "@/lib/http";
 
 import type { ChannelPresentation } from "@/channel-plugins/catalog";
 import type {
@@ -19,7 +20,7 @@ export type ChannelFeatureAction = (
 
 export type ChannelPluginPanelProps = {
   connectRequestId?: number;
-  token: string;
+  token: GatewayAuth;
   feature: NanobotFeatureInfo;
   actionKey: string | null;
   showBrandLogos: boolean;
@@ -30,7 +31,7 @@ export type ChannelPluginPanelProps = {
 };
 
 export type ChannelPluginConnectFlowProps = {
-  token: string;
+  token: GatewayAuth;
   feature: NanobotFeatureInfo;
   idleLabel?: string;
   connectRequestId?: number;

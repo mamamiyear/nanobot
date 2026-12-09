@@ -48,6 +48,8 @@ import { useLiquidGlass } from "@/lib/liquid-glass";
 import { SlashCommandText } from "@/components/SlashCommandText";
 import { useTranslation } from "react-i18next";
 import { commandLabel } from "../../../../packages/client-events/command-result";
+import { useGateway } from "@/providers/GatewayContext";
+import { gatewayStorageKey } from "@/lib/gateway-storage";
 
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
@@ -337,10 +339,10 @@ function slashCommandMatchRank(
   return haystack.includes(query) ? 4 : null;
 }
 
-function readSlashRecents(): string[] {
+function readSlashRecents(storageKey: string): string[] {
   if (typeof window === "undefined") return [];
   try {
-    const raw = window.localStorage.getItem(SLASH_RECENTS_STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed)
       ? parsed.filter((item): item is string => typeof item === "string").slice(0, SLASH_RECENTS_LIMIT)
@@ -350,11 +352,11 @@ function readSlashRecents(): string[] {
   }
 }
 
-function storeSlashRecents(commands: string[]): void {
+function storeSlashRecents(storageKey: string, commands: string[]): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(
-      SLASH_RECENTS_STORAGE_KEY,
+      storageKey,
       JSON.stringify(commands.slice(0, SLASH_RECENTS_LIMIT)),
     );
   } catch {
@@ -526,6 +528,7 @@ export const ThreadComposer = memo(function ThreadComposer({
     }
   }, [surfaceRef]);
   useLiquidGlass(composerSurfaceRef, { rim: "diagonal", refract: false });
+  const slashRecentsKey = gatewayStorageKey(SLASH_RECENTS_STORAGE_KEY, useGateway()?.scope);
   const [initialDraft] = useState(() => draftKey ? draftStore?.get(draftKey, persistDraft) : undefined);
   const [draft, setDraft] = useState<AnchoredDraft>(() => ({ value: initialDraft?.text ?? "", anchors: initialDraft?.anchors ?? [] }));
   const { value, anchors } = draft;
@@ -663,7 +666,7 @@ export const ThreadComposer = memo(function ThreadComposer({
   const [cliAppMenuDismissed, setCliAppMenuDismissed] = useState(false);
   const [selectedCliAppIndex, setSelectedCliAppIndex] = useState(0);
   const [cursorPosition, setCursorPosition] = useState(0);
-  const [recentSlashCommands, setRecentSlashCommands] = useState<string[]>(() => readSlashRecents());
+  const [recentSlashCommands, setRecentSlashCommands] = useState<string[]>(() => readSlashRecents(slashRecentsKey));
   const hasTouchPrimaryPointer = useMediaQuery("(hover: none) and (pointer: coarse)");
   // Coarser than hasTouchPrimaryPointer on purpose: tablets with a physical
   // keyboard still get the newline-on-Enter behavior.
@@ -1416,8 +1419,8 @@ export const ThreadComposer = memo(function ThreadComposer({
       ...recentSlashCommands.filter((item) => item !== command),
     ].slice(0, SLASH_RECENTS_LIMIT);
     setRecentSlashCommands(nextRecents);
-    storeSlashRecents(nextRecents);
-  }, [recentSlashCommands]);
+    storeSlashRecents(slashRecentsKey, nextRecents);
+  }, [recentSlashCommands, slashRecentsKey]);
 
   const chooseSkill = useCallback(
     (skill: SkillPaletteItem) => {

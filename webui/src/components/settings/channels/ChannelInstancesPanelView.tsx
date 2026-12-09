@@ -31,6 +31,7 @@ import type {
   NanobotFeatureInfo,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { webuiPath } from "@/lib/webui-path";
 
 export type ChannelInstancesPanelCustomization = {
   toggleAriaLabel?: (instance: NanobotChannelInstanceInfo) => string;
@@ -368,7 +369,7 @@ function ChannelInstanceAvatar({
   const presentation = channelUiPresentation(feature.name, feature.webui);
   const [avatarFailed, setAvatarFailed] = useState(false);
   const brandLogoUrl = presentation?.logoUrl;
-  const { logoUrl, onLogoError, onLogoLoad } = useLogoFallback(brandLogoUrl ? [brandLogoUrl] : undefined);
+  const { logoUrl, onLogoError, onLogoLoad } = useLogoFallback(brandLogoUrl ? [webuiPath(brandLogoUrl)] : undefined);
   const remoteAvatarUrl = !avatarFailed ? instance.avatar_url?.trim() : "";
   const imageUrl = remoteAvatarUrl || (showBrandLogos ? logoUrl : "");
   const Icon = presentation?.icon;

@@ -165,6 +165,9 @@ describe("notification permission and delivery boundary", () => {
     window.history.replaceState(null, "", "/?token=secret#/chat/old");
     expect(notificationChatUrl("a/b", false)).toBe(`${window.location.origin}/#/chat/websocket%3Aa%2Fb`);
     expect(notificationChatUrl("temp", true)).toBe(`${window.location.origin}/#/temporary/temp`);
+    expect(notificationChatUrl("alias", false, "slack:D1:1.0", "work")).toBe(
+      `${window.location.origin}/?bot=work#/chat/slack%3AD1%3A1.0`,
+    );
     window.history.replaceState(null, "", "/");
   });
 });

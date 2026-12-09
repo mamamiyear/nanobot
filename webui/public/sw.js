@@ -1,31 +1,41 @@
-const CACHE_PREFIX = "nanobot-static-";
+const WEBUI_DIRECTORY = new URL(".", self.location.href);
+const inDirectory = (path) => new URL(path, WEBUI_DIRECTORY).pathname;
+const ENTRY_PATH = WEBUI_DIRECTORY.pathname === "/" ? "/" : inDirectory("index.html");
+const ENTRY_PATHS = new Set([WEBUI_DIRECTORY.pathname, inDirectory("index.html")]);
+const ASSETS_PATH = inDirectory("assets/");
+const CACHE_SCOPE = WEBUI_DIRECTORY.pathname === "/" ? "nanobot" : `nanobot@${encodeURIComponent(WEBUI_DIRECTORY.pathname)}`;
+const CACHE_PREFIX = `${CACHE_SCOPE}-static-`;
 const CACHE_NAME = `${CACHE_PREFIX}v2`;
-const ICON_CACHE_PREFIX = "nanobot-icons-";
+const ICON_CACHE_PREFIX = `${CACHE_SCOPE}-icons-`;
 const ICON_CACHE_NAME = `${ICON_CACHE_PREFIX}v1`;
 const ICON_CACHE_LIMIT = 128;
-const NOTICE_CACHE = "nanobot-notification-receipts-v1";
-const NOTICE_RECEIPTS = "/__notification_receipts__";
+const NOTICE_CACHE = `${CACHE_SCOPE}-notification-receipts-v1`;
+const NOTICE_RECEIPTS = inDirectory("__notification_receipts__");
 let noticeQueue = Promise.resolve();
 let noticeReceipts;
-const ASSET_MANIFEST_PATH = "/asset-manifest.json";
-const PRECACHE = ["/", "/manifest.json?v=694f0f22", ASSET_MANIFEST_PATH];
+const ASSET_MANIFEST_PATH = inDirectory("asset-manifest.json");
+const PRECACHE = [ENTRY_PATH, `${inDirectory("manifest.json")}?v=024849b2`, ASSET_MANIFEST_PATH];
 const NETWORK_FIRST_STATIC_PATHS = new Set([
-  "/",
-  "/manifest.json",
+  ...ENTRY_PATHS,
+  inDirectory("manifest.json"),
   ASSET_MANIFEST_PATH,
-  "/brand/nanobot_apple_touch.png",
-  "/brand/nanobot_favicon_32.png",
-  "/brand/nanobot_icon_192.png",
-  "/brand/nanobot_icon_512.png",
-  "/brand/nanobot_icon_maskable.png",
-  "/brand/nanobot_mark.svg",
+  ...[
+    "brand/nanobot_apple_touch.png",
+    "brand/nanobot_favicon_32.png",
+    "brand/nanobot_icon_192.png",
+    "brand/nanobot_icon_512.png",
+    "brand/nanobot_icon_maskable.png",
+    "brand/nanobot_mark.svg",
+  ].map(inDirectory),
 ]);
 
 function notificationTarget(value) {
   try {
     const url = new URL(value);
-    if (url.origin !== self.location.origin || url.username || url.password || url.search || url.pathname !== "/") return null;
-    return /^#\/(?:chat|temporary)\/[^?]+$/.test(url.hash)
+    if (url.origin !== WEBUI_DIRECTORY.origin || url.username || url.password || url.pathname !== ENTRY_PATH) return null;
+    const chat = /^#\/(?:chat|temporary)\/[^?]+$/.test(url.hash);
+    if (url.search && (!chat || url.searchParams.size !== 1 || !url.searchParams.get("bot"))) return null;
+    return chat
       || url.hash === "#/settings?section=appearance"
       || url.hash === "#/settings?section=notifications" ? url.href : null;
   } catch { return null; }
@@ -47,10 +57,11 @@ async function notifyClient(source, data) {
   noticeReceipts = noticeReceipts.filter((item) => item.time > Date.now() - 86_400_000);
   if (noticeReceipts.some((item) => item.key === data.key)) return "skipped";
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-  const visible = !data.test && windows.some((client) => client.visibilityState === "visible");
+  const visible = !data.test && windows.some((client) =>
+    client.visibilityState === "visible" && client.url.startsWith(WEBUI_DIRECTORY.href));
   if (!visible) {
     await self.registration.showNotification(title, {
-      body: data.body, tag: data.key, icon: "/brand/nanobot_icon_192.png",
+      body: data.body, tag: data.key, icon: inDirectory("brand/nanobot_icon_192.png"),
       data: { url, clientId: source.id },
     });
   }
@@ -62,7 +73,7 @@ async function notifyClient(source, data) {
 }
 
 self.addEventListener("message", (event) => {
-  if (!event.source?.url || new URL(event.source.url).origin !== self.location.origin) return;
+  if (!event.source?.url || !event.source.url.startsWith(WEBUI_DIRECTORY.href)) return;
   if (event.data?.type === "nanobot:notification-probe") {
     event.ports[0]?.postMessage(typeof self.registration.showNotification === "function" ? "ready" : "workerUnavailable");
     return;
@@ -91,7 +102,7 @@ self.addEventListener("notificationclick", (event) => {
       // Other tabs may run older code without the click receiver. Open the
       // destination normally instead of silently focusing an unrelated page.
       // Temporary chats belong to their original connection, not another tab.
-      await self.clients.openWindow(temporary ? "/#/new" : url);
+      await self.clients.openWindow(temporary ? `${ENTRY_PATH}#/new` : url);
     }
   })());
 });
@@ -155,11 +166,11 @@ self.addEventListener("install", (event) => {
 
 function referencedAssetPaths(html) {
   const refs = new Set();
-  const re = /(?:src|href)="(\/[^"]*)"/g;
+  const re = /(?:src|href)="((?:\.\/|\/)[^"]*)"/g;
   let match;
   while ((match = re.exec(html))) {
-    const url = new URL(match[1], self.location.origin);
-    if (url.origin === self.location.origin) refs.add(url.pathname + url.search);
+    const url = new URL(match[1], WEBUI_DIRECTORY);
+    if (url.href.startsWith(WEBUI_DIRECTORY.href)) refs.add(url.pathname + url.search);
   }
   return refs;
 }
@@ -177,8 +188,8 @@ async function manifestedAssetPaths(cache) {
       if (!entry || typeof entry !== "object") continue;
       for (const file of [entry.file, ...(entry.css ?? []), ...(entry.assets ?? [])]) {
         if (typeof file !== "string") continue;
-        const url = new URL(file, self.location.origin);
-        if (url.origin === self.location.origin) refs.add(url.pathname + url.search);
+        const url = new URL(file, WEBUI_DIRECTORY);
+        if (url.href.startsWith(WEBUI_DIRECTORY.href)) refs.add(url.pathname + url.search);
       }
     }
     return refs;
@@ -202,7 +213,7 @@ async function refreshAssetManifest(cache) {
 
 async function pruneStaleEntries() {
   const cache = await caches.open(CACHE_NAME);
-  const cachedIndex = await cache.match("/");
+  const cachedIndex = await cache.match(ENTRY_PATH);
   if (!cachedIndex) return;
   const refs = referencedAssetPaths(await cachedIndex.text());
   for (const path of await manifestedAssetPaths(cache)) refs.add(path);
@@ -210,11 +221,7 @@ async function pruneStaleEntries() {
   await Promise.all(
     keys.map(async (request) => {
       const url = new URL(request.url);
-      if (
-        url.pathname === "/"
-        || url.pathname === "/manifest.json"
-        || url.pathname === ASSET_MANIFEST_PATH
-      ) return;
+      if (PRECACHE.includes(url.pathname + url.search)) return;
       if (refs.has(url.pathname + url.search)) return;
       await cache.delete(request);
     })
@@ -252,7 +259,7 @@ self.addEventListener("fetch", (event) => {
   // Even an explicitly advertised /favicon.ico may be private or short-lived.
   if (request.destination === "image" && request.referrerPolicy === "no-referrer") return;
   const url = new URL(request.url);
-  if (url.origin !== self.location.origin) {
+  if (url.origin !== WEBUI_DIRECTORY.origin) {
     if (isPublicIconRequest(request, url)) {
       event.respondWith(cacheFirstPublicIcon(request));
     }
@@ -260,14 +267,15 @@ self.addEventListener("fetch", (event) => {
   }
 
   const path = url.pathname;
+  if (!path.startsWith(WEBUI_DIRECTORY.pathname)) return;
 
-  // Static assets: cache-first. Only files under /assets/ carry content hashes
+  // Static assets: cache-first. Only files in the build's assets/ directory carry content hashes
   // (the gateway serves them immutable); brand icons, the favicon and other
   // un-hashed files can change between releases and stay on the network-first
   // path below so updates reach installed clients.
-  if (path.startsWith("/assets/")) {
+  if (path.startsWith(ASSETS_PATH)) {
     event.respondWith(
-      caches.match(request).then((cached) => {
+      caches.match(request, { cacheName: CACHE_NAME }).then((cached) => {
         if (cached) return cached;
         return fetch(request).then((response) => {
           if (responseMayBeCached(response)) {
@@ -286,6 +294,7 @@ self.addEventListener("fetch", (event) => {
   // endpoints are configurable and cannot be safely identified by prefixes.
   const isNavigation = request.mode === "navigate";
   if (!isNavigation && !NETWORK_FIRST_STATIC_PATHS.has(path)) return;
+  const isEntry = isNavigation || ENTRY_PATHS.has(path);
 
   const networkResponse = fetch(request);
   event.waitUntil(
@@ -297,11 +306,11 @@ self.addEventListener("fetch", (event) => {
         // yields to the event loop.
         const cachedResponse = response.clone();
         const cache = await caches.open(CACHE_NAME);
-        await cache.put(isNavigation ? "/" : request, cachedResponse);
+        await cache.put(isEntry ? ENTRY_PATH : request, cachedResponse);
         // Refresh the complete build graph before pruning. A deployment can
         // change index.html without changing sw.js, so this cannot rely only
         // on the manifest cached when the worker was installed.
-        if (isNavigation || path === "/") {
+        if (isEntry) {
           if (await refreshAssetManifest(cache)) await pruneStaleEntries();
         }
       })
@@ -312,8 +321,7 @@ self.addEventListener("fetch", (event) => {
       .catch(() => {
         // Offline: serve the app shell for navigations (deep links resolve
         // client-side), the last cached copy for everything else.
-        if (request.mode === "navigate") return caches.match("/");
-        return caches.match(request);
+        return caches.match(isEntry ? ENTRY_PATH : request, { cacheName: CACHE_NAME });
       })
   );
 });

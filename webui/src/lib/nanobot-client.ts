@@ -19,7 +19,7 @@ import type {
   GoalStateWsPayload,
   WorkspaceScopePayload,
 } from "./types";
-import { webuiThreadCache } from "./webui-thread-cache";
+import { webuiThreadCacheFor } from "./webui-thread-cache";
 import { pendingTurnReply, replyStreamKey } from "./received-turn-reply";
 import { createHostWebSocket } from "./runtime";
 import { isChannelChatAlias } from "./session-identity";
@@ -205,6 +205,7 @@ export interface NanobotClientOptions {
   onReauth?: (signal: AbortSignal) => Promise<string | null>;
   socketFactory?: (url: string) => WebSocket;
   maxBackoffMs?: number;
+  gateway?: { baseUrl: string; scope: string; signal: AbortSignal };
 }
 
 function runObservation(event: InboundEvent): RunObservation | null {
@@ -347,8 +348,13 @@ export class NanobotClient {
     return isChannelChatAlias(chatId) ? this.sessionKeysByAlias.get(chatId) ?? null : `websocket:${chatId}`;
   }
 
+  get gateway(): NanobotClientOptions["gateway"] {
+    return this.options.gateway;
+  }
+
   /** Stable browser preference namespace without authentication or query parameters. */
   get preferenceScope(): string {
+    if (this.gateway) return this.gateway.scope;
     const url = new URL(this.currentUrl, window.location.href);
     return `${url.protocol}//${url.host}${url.pathname}`;
   }
@@ -895,7 +901,7 @@ export class NanobotClient {
       reader.readAsDataURL(file);
     });
     const [attachment] = await uploadAttachments([{ data_url: dataUrl, name: file.name }], capability,
-      typeof window !== "undefined" ? window.location.href : this.currentUrl, stillConnected);
+      typeof window !== "undefined" ? window.location.href : this.currentUrl, stillConnected, this.gateway);
     if (!attachment || !("reference" in attachment)) throw new Error("Could not upload image");
     await this.requestMutation("background.update", { reference: attachment.reference });
   }
@@ -916,7 +922,7 @@ export class NanobotClient {
     try {
       const references = await uploadAttachments(media, capability,
         typeof window !== "undefined" ? window.location.href : this.currentUrl,
-        stillConnected);
+        stillConnected, this.gateway);
       if (!stillConnected()) throw new Error("Connection changed during attachment send");
       await this.receipts.wait(turnId, () => {
         if (!this.sendMessage(chatId, content, references, { ...options, turnId })) {
@@ -1118,7 +1124,7 @@ export class NanobotClient {
     if (parsed.event === "history_invalidated") {
       const chatId = parsed.chat_id;
       const key = this.sessionKeyForChat(chatId);
-      if (key) webuiThreadCache.delete(key);
+      if (key) webuiThreadCacheFor(this).delete(key);
       this.pendingInboundByChat.delete(chatId);
       this.disconnectedStreamsByChat.delete(chatId);
       this.turnPromptsByChat.delete(chatId);

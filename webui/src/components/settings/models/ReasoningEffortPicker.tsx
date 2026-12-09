@@ -1,3 +1,4 @@
+import type { GatewayAuth } from "@/lib/http";
 import { useRef, useState } from "react";
 import { motion } from "motion/react";
 import { Check } from "@/icons";
@@ -16,7 +17,7 @@ const NO_PROVIDER = {};
 const DEFAULT_VALUE = ":default";
 
 export function ReasoningEffortPicker({ token, provider, providerName, preset, model, savedValues, value, onChange, onSelect }: {
-  token: string;
+  token: GatewayAuth;
   provider: SettingsPayload["providers"][number] | undefined;
   providerName?: string;
   preset?: string;

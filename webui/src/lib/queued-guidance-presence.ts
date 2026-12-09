@@ -1,28 +1,33 @@
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
+import { gatewayStorageKey } from "./gateway-storage";
 
 const PREFIX = "nanobot.webui.composerQueuedGuidance.v1:";
 const subscribers = new Set<() => void>();
 const temporary = new Set<string>();
 let snapshot: ReadonlySet<string> | undefined;
 
-export function queuedPromptsStorageKey(key: string | null): string | null {
-  const clean = key?.trim();
-  return clean ? `${PREFIX}${clean}` : null;
+function isStoredQueueKey(key: string) {
+  return key.startsWith(PREFIX) || (key.startsWith("nanobot.gateway.") && key.includes(`.${PREFIX}`));
 }
 
-function storedAndTemporaryIds(): Set<string> {
-  const ids = new Set(temporary);
+export function queuedPromptsStorageKey(key: string | null, scope?: string): string | null {
+  const clean = key?.trim();
+  return clean ? gatewayStorageKey(`${PREFIX}${clean}`, scope) : null;
+}
+
+function storedAndTemporaryKeys(): Set<string> {
+  const keys = new Set(temporary);
   try {
     // A queue owns a key only while nonempty. Never load attachment payloads into the shell.
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (key?.startsWith(PREFIX)) ids.add(key.slice(PREFIX.length));
+      if (key && isStoredQueueKey(key)) keys.add(key);
     }
   } catch { /* Storage is optional. Same-page queue changes still work. */ }
-  return ids;
+  return keys;
 }
 
-const getSnapshot = () => snapshot ??= storedAndTemporaryIds();
+const getSnapshot = () => snapshot ??= storedAndTemporaryKeys();
 
 function setPresence(id: string, present: boolean) {
   const current = getSnapshot();
@@ -34,19 +39,20 @@ function setPresence(id: string, present: boolean) {
 }
 
 export function publishStoredQueuePresence(storageKey: string, present: boolean) {
-  setPresence(storageKey.slice(PREFIX.length), present);
+  setPresence(storageKey, present);
 }
 
-export function publishTemporaryQueuePresence(chatId: string, present: boolean) {
-  if (present) temporary.add(chatId); else temporary.delete(chatId);
-  setPresence(chatId, present);
+export function publishTemporaryQueuePresence(chatId: string, present: boolean, scope?: string) {
+  const key = gatewayStorageKey(PREFIX + chatId, scope);
+  if (present) temporary.add(key); else temporary.delete(key);
+  setPresence(key, present);
 }
 
 function syncStorage(event: StorageEvent) {
   if (event.storageArea !== localStorage) return;
-  if (event.key?.startsWith(PREFIX)) publishStoredQueuePresence(event.key, event.newValue !== null);
+  if (event.key && isStoredQueueKey(event.key)) publishStoredQueuePresence(event.key, event.newValue !== null);
   else if (event.key === null) {
-    snapshot = storedAndTemporaryIds();
+    snapshot = storedAndTemporaryKeys();
     for (const notify of subscribers) notify();
   }
 }
@@ -63,6 +69,10 @@ function subscribe(notify: () => void) {
   };
 }
 
-export function useQueuedGuidanceChatIds() {
-  return useSyncExternalStore(subscribe, getSnapshot);
+export function useQueuedGuidanceChatIds(scope?: string) {
+  const keys = useSyncExternalStore(subscribe, getSnapshot);
+  return useMemo(() => {
+    const prefix = gatewayStorageKey(PREFIX, scope);
+    return new Set([...keys].filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length)));
+  }, [keys, scope]);
 }

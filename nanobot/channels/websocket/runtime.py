@@ -31,6 +31,7 @@ from nanobot.config_base import Base
 from nanobot.runtime_admission import RuntimeMaintenanceError
 from nanobot.session.display_history import MAX_HISTORY_FACT_BYTES
 from nanobot.webui.active_dialogue_feed import ActiveDialogueFeed
+from nanobot.webui.cors import WebUICors, normalize_webui_origins
 from nanobot.webui.gateway_services import GatewayServices
 from nanobot.webui.http_utils import (
     normalize_config_path as _normalize_config_path,
@@ -185,6 +186,7 @@ class WebSocketConfig(Base):
       ``X-Nanobot-Auth: <secret>``.
     - ``public_ws_url``: Optional public WebSocket endpoint returned by WebUI bootstrap instead of
       deriving one from proxy request headers. Its path must match ``path``.
+    - ``webui_allowed_origins``: Exact HTTP(S) origins allowed to use the WebUI HTTP endpoints.
     - ``websocket_requires_token``: If True, the handshake must include a valid token (static or issued and not expired).
     - Each connection has its own session: a unique ``chat_id`` maps to the agent session internally.
     - ``media`` field in outbound messages contains local filesystem paths; remote clients need a
@@ -197,6 +199,7 @@ class WebSocketConfig(Base):
     unix_socket_path: str = ""
     path: str = "/"
     public_ws_url: str = ""
+    webui_allowed_origins: list[str] = Field(default_factory=list)
     token: str = ""
     token_issue_path: str = ""
     token_issue_secret: str = ""
@@ -274,6 +277,11 @@ class WebSocketConfig(Base):
         return urlunsplit(
             (parsed.scheme, parsed.netloc, _normalize_config_path(parsed.path or "/"), "", "")
         )
+
+    @field_validator("webui_allowed_origins")
+    @classmethod
+    def webui_origin_format(cls, values: list[str]) -> list[str]:
+        return normalize_webui_origins(values)
 
     @model_validator(mode="after")
     def public_ws_url_matches_path(self) -> Self:
@@ -675,6 +683,7 @@ class WebSocketChannel(BaseChannel):
 
         ssl_context = self._build_ssl_context()
         scheme = "wss" if ssl_context else "ws"
+        cors = WebUICors(self.config.webui_allowed_origins, self.config.token_issue_path)
 
         async def process_request(
             connection: ServerConnection,
@@ -683,7 +692,7 @@ class WebSocketChannel(BaseChannel):
             return await self._dispatch_http(connection, request)
 
         def process_response(
-            connection: ServerConnection, _request: WsRequest, response: WsResponse,
+            connection: ServerConnection, request: WsRequest, response: WsResponse,
         ) -> WsResponse:
             # Stay synchronous: websockets sends immediately after this hook returns.
             if connection.state is not CONNECTING:
@@ -694,6 +703,10 @@ class WebSocketChannel(BaseChannel):
                     )
                 # The request callback finished; cancel only this connection's handshake.
                 raise asyncio.CancelledError("Peer disconnected before handshake response")
+            if self.config.webui_allowed_origins and not request.headers.get_all("Upgrade"):
+                path, _ = _parse_request_path(request.path)
+                for name, value in cors.response_headers("GET", path, request.headers.get_all("Origin")):
+                    response.headers[name] = value
             return response
 
         async def handler(connection: ServerConnection) -> None:
@@ -702,11 +715,19 @@ class WebSocketChannel(BaseChannel):
         from aiohttp import web
 
         async def handle_binary(request: web.BaseRequest) -> web.StreamResponse:
+            if request.method == "OPTIONS":
+                preflight = cors.preflight(request, request.path)
+                if preflight is not None:
+                    return preflight
             try:
                 with self.bus.admission.activity():
-                    return await self.gateway.handle_body_request(request)
+                    response = await self.gateway.handle_body_request(request)
             except RuntimeMaintenanceError:
-                return web.json_response({"error": "Gateway update is being verified"}, status=503)
+                response = web.json_response({"error": "Gateway update is being verified"}, status=503)
+            response.headers.extend(cors.response_headers(
+                request.method, request.path, request.headers.getall("Origin", []),
+            ))
+            return response
 
         async def prune_uploads() -> None:
             while not stop_event.is_set():
