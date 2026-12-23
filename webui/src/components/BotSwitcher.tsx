@@ -9,11 +9,13 @@ import {
 import { webuiPath } from "@/lib/webui-path";
 import { botsConfig } from "@/lib/bots";
 import { cn } from "@/lib/utils";
+import type { ShellRoute } from "@/shell-route";
 import type { BotConfig } from "../../bot-config";
 
 export const BotSelectionContext = createContext<{
   bot: BotConfig;
   select: (id: string) => void;
+  rememberRoute: (route: ShellRoute) => void;
 } | null>(null);
 
 export function BotSwitcher({ compact = false, className, portalContainer }: {

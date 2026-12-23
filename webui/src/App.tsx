@@ -407,6 +407,13 @@ export default function App() {
   useBrowserNotificationLifecycle();
   useReadingTypography();
   const [bot, setBot] = useState(() => botFromLocation() ?? configuredBot(null));
+  // Only the mounted WebUI remembers destinations across GatewayApp remounts.
+  const botRoutes = useRef(new Map<string, ShellRoute>());
+  const rememberRoute = useCallback((route: ShellRoute) => {
+    if (!bot) return;
+    // Temporary chats belong to the connection being closed.
+    botRoutes.current.set(bot.id, route.temporary ? { ...route, activeKey: null, temporary: false } : route);
+  }, [bot]);
   useLayoutEffect(() => {
     if (!botsConfig) return;
     const read = () => {
@@ -426,14 +433,11 @@ export default function App() {
   const select = (id: string) => {
     const next = configuredBot(id);
     if (!next || next === bot) return;
-    const url = new URL(window.location.href);
-    url.searchParams.set("bot", next.id);
-    url.hash = "#/new";
-    window.history.pushState(null, "", url);
+    writeShellRoute(botRoutes.current.get(next.id) ?? defaultShellRoute(), { botId: next.id });
     setBot(next);
   };
 
-  return <BotSelectionContext.Provider value={bot ? { bot, select } : null}>
+  return <BotSelectionContext.Provider value={bot ? { bot, select, rememberRoute } : null}>
     <GatewayApp key={bot?.id} bot={bot} />
   </BotSelectionContext.Provider>;
 }
@@ -499,7 +503,7 @@ function Shell({
   onNativeEngineRestart: () => Promise<string>;
 }) {
   const { t, i18n } = useTranslation();
-  const bot = useContext(BotSelectionContext)?.bot;
+  const { bot, rememberRoute } = useContext(BotSelectionContext) ?? {};
   const showToast = useToast()!; // App always renders Shell inside ToastProvider.
   const remoteConnections = useRemoteConnections();
   const versionCheck = useVersionCheck();
@@ -569,7 +573,7 @@ function Shell({
   useEffect(() => {
     // Normalize legacy links while retaining their return destination in history.
     if (new URLSearchParams(window.location.hash.split("?")[1]).has("chat")) {
-      writeShellRoute(initialRouteRef.current!, true);
+      writeShellRoute(initialRouteRef.current!, { replace: true });
     }
   }, []);
   const [temporarySessions, setTemporarySessions] = useState<Record<string, ChatSummary>>({});
@@ -646,6 +650,10 @@ function Shell({
     settingsFocus,
     temporary: Boolean(activeKey && temporarySessions[activeKey]),
   };
+  // On browser Back/Forward the URL already belongs to the incoming bot.
+  useLayoutEffect(() => () => {
+    rememberRoute?.(currentShellRouteRef.current);
+  }, [rememberRoute]);
   const registerSettingsExitGuard = useCallback((guard: SettingsExitGuard | null) => {
     settingsExitGuardRef.current = guard;
   }, []);
@@ -740,7 +748,7 @@ function Shell({
     writeShellRoute({
       ...route,
       temporary: route.temporary || Boolean(route.activeKey && temporarySessionsRef.current[route.activeKey]),
-    }, options?.replace);
+    }, { replace: options?.replace });
   }, [client, recordRouteView]);
   const changesVisibleSession = useCallback((current: ShellRoute, next: ShellRoute) => {
     if (current.view !== "chat" || next.view !== "chat" || current.activeKey === next.activeKey) return false;
@@ -786,7 +794,7 @@ function Shell({
       if (route.view === "remote") setSessionSearchOpen(false);
       const current = currentShellRouteRef.current;
       if (changesSettingsSurface(current, route) && settingsExitGuardRef.current) {
-        writeShellRoute(current, true);
+        writeShellRoute(current, { replace: true });
         settingsExitGuardRef.current(() => {
           if (client.gateway?.signal.aborted) return;
           recordRouteView(route);
@@ -794,7 +802,7 @@ function Shell({
           setView(route.view);
           setSettingsInitialSection(route.settingsSection);
           setSettingsFocus(route.settingsFocus);
-          writeShellRoute(route, true);
+          writeShellRoute(route, { replace: true });
           setWorkspaceError(null);
           if (route.view === "chat" && !route.activeKey) setDraftWorkspaceScope(null);
         }, { promptRestart: current.view !== route.view });

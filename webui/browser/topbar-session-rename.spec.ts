@@ -72,8 +72,8 @@ test("switches split panes with a click and renames directly from the current ti
   await expect(review).toBeVisible();
 });
 
-test("fits the gateway mark, name, and chevron inside the session list capsule", async ({ page, baseURL }) => {
-  const apiBaseUrl = new URL(baseURL!).origin;
+async function openBotReview(page: Page, baseURL: string) {
+  const apiBaseUrl = new URL(baseURL).origin;
   const bots: BotsConfig = { default: "main", bots: [
     { id: "main", name: "Savior", apiBaseUrl, iconUrl: `${apiBaseUrl}/brand/nanobot_favicon_32.png` },
     { id: "test", name: "Staging gateway with a longer name", apiBaseUrl },
@@ -86,7 +86,50 @@ test("fits the gateway mark, name, and chevron inside the session list capsule",
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openReview(page, { botId: "main" });
   await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toContainText("Savior");
+}
 
+test("switching gateways restores each last page and return chat until the WebUI is reopened", async ({ page, baseURL }) => {
+  await openBotReview(page, baseURL!);
+  const switchTo = async (name: string) => {
+    await page.getByRole("button", { name: /^Switch bot/ }).click();
+    await page.getByRole("menuitemradio", { name }).click();
+  };
+  const review = page.getByRole("textbox", { name: `Message ${title}` });
+  await review.waitFor();
+  await switchTo("Staging");
+  await expect(page.getByTestId("thread-welcome-mark")).toBeVisible();
+  await page.getByTestId("topbar-overview-button").click();
+  await expect(page.getByTestId("mission-control-view")).toBeVisible();
+
+  await switchTo("Savior");
+  await expect(page).toHaveURL("/?bot=main#/chat/websocket%3Areview");
+  await expect(review).toBeVisible();
+  await page.getByTestId("topbar-global-menu").click();
+  await page.getByRole("menuitem", { name: "Skills" }).click();
+  await expect(page).toHaveURL("/?bot=main#/apps?section=skills");
+  await switchTo("Staging");
+  await expect(page.getByTestId("mission-control-view")).toBeVisible();
+  await switchTo("Savior");
+  await expect(page).toHaveURL("/?bot=main#/apps?section=skills");
+  await page.getByTestId("topbar-back-to-chat").click();
+  await expect(review).toBeVisible();
+
+  await page.goto("/");
+  await page.getByTestId("thread-welcome-mark").waitFor();
+  await switchTo("Staging");
+  await expect(page).toHaveURL("/?bot=test#/new");
+  await expect(page.getByTestId("thread-welcome-mark")).toBeVisible();
+  await switchTo("Savior");
+  await expect(page).toHaveURL("/?bot=main#/new");
+  // Identical hashes on different gateways still need separate history entries.
+  await page.goBack();
+  await expect(page.getByRole("button", { name: /^Switch bot \(Staging/ })).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole("button", { name: "Switch bot (Savior)" })).toBeVisible();
+});
+
+test("fits the gateway mark, name, and chevron inside the session list capsule", async ({ page, baseURL }) => {
+  await openBotReview(page, baseURL!);
   const capsule = page.getByTestId("topbar-left-capsule");
   const home = capsule.getByTestId("topbar-overview-button");
   const switcher = capsule.getByRole("button", { name: "Switch bot (Savior)" });

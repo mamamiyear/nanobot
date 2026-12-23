@@ -1,5 +1,6 @@
 import { isAppsSection, SETTINGS_SECTION_KEYS, type SettingsFocusTarget } from "@/components/settings/contracts";
 import type { SettingsSectionKey } from "@/components/settings/SettingsView";
+import { botsConfig } from "@/lib/bots";
 import { gatewayStorageKey } from "@/lib/gateway-storage";
 
 export const RESTART_STARTED_KEY = "nanobot-webui.restartStartedAt";
@@ -13,7 +14,7 @@ export type ShellRoute = {
   settingsSection: SettingsSectionKey;
   settingsFocus?: SettingsFocusTarget;
   temporary?: boolean;
-  /** True when the user landed on bare `/` without specifying `/new` or `/chat/...`. */
+  /** Defer the landing view until the session list loads. */
   landing?: boolean;
 };
 
@@ -82,7 +83,11 @@ export function readShellRoute(scope?: string): ShellRoute {
     ? window.location.hash.slice(1)
     : window.location.hash;
   const hash = maybeRestoreRestartHash(currentHash, scope);
-  if (!hash || hash === "/") return { ...defaultShellRoute(), landing: true };
+  if (!hash || hash === "/") {
+    // Opening a multi-gateway WebUI starts like a first visit through the switcher.
+    if (botsConfig && botsConfig.bots.length > 1) return defaultShellRoute();
+    return { ...defaultShellRoute(), landing: true };
+  }
   if (hash === "/new") return defaultShellRoute();
 
   const [path, query = ""] = hash.split("?", 2);
@@ -186,19 +191,24 @@ function shellRouteHash(route: ShellRoute): string {
   return `#/${route.view}${query ? `?${query}` : ""}`;
 }
 
-export function writeShellRoute(route: ShellRoute, replace = false): void {
+export function writeShellRoute(
+  route: ShellRoute,
+  { replace, botId }: { replace?: boolean; botId?: string } = {},
+): void {
   if (typeof window === "undefined") return;
   const nextHash = shellRouteHash(route);
   const state = {
-    ...window.history.state,
+    ...(botId ? null : window.history.state),
     nanobotReturnChat: route.view === "chat" ? null : {
       hash: nextHash,
       key: route.activeKey,
       temporary: route.temporary === true,
     },
   };
-  const url = `${window.location.pathname}${window.location.search}${nextHash}`;
-  if (replace || window.location.hash === nextHash) {
+  const url = new URL(window.location.href);
+  if (botId) url.searchParams.set("bot", botId);
+  url.hash = nextHash;
+  if (replace || window.location.href === url.href) {
     window.history.replaceState(state, "", url);
   } else {
     window.history.pushState(state, "", url);

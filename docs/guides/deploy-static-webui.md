@@ -78,6 +78,8 @@ bun run build --base=/nanobot/ --outDir dist/nanobot
 
 Open the site, sign in to the selected Bot, and use the selector beside the workspace home button to change Gateways. The WebUI uses the built-in cat mark while an icon loads or when the image is unavailable. Changing the Bot list, URLs, or default requires a rebuild and another publication. Remove `VITE_NANOBOT_BOTS` entirely to build for same-origin serving by the Gateway or the standard Vite development proxy.
 
+With multiple Gateways, opening the site without a specific page link shows New topic. Switching back to a Bot restores its last page in the current tab. Reloading or closing the tab clears this memory. Temporary chats end when you switch Gateways.
+
 ## Verify locally
 
 With the checkout’s Python and WebUI dependencies installed, run these commands from the repository root. The browser check rebuilds the WebUI, serves it over loopback with a plain static server, and starts two Gateways with temporary data directories and a deterministic local model endpoint.
