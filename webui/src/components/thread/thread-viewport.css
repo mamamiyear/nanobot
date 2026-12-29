@@ -3,19 +3,17 @@
    * The composer is one persistent grid item in both landing and thread
    * layouts. On desktop, the landing's trailing flexible row holds it at the
    * visual center; collapsing only that row lets the same element dock at the
-   * bottom without a remount or a transform clone.
+   * bottom without a remount or a transform clone. A zero minimum lets WebKit
+   * shrink the welcome row when the address bar or keyboard takes up space.
    */
   .thread-layout {
     --thread-composer-fade-height: 2.25rem;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(min-content, 1fr) auto 0fr;
+    grid-template-rows: minmax(0, 1fr) auto 0fr;
     transition: grid-template-rows 220ms ease-out;
   }
   .thread-layout[data-inline-composer="true"] {
     --thread-composer-fade-height: 0px;
-  }
-  .thread-layout[data-layout="thread"] {
-    grid-template-rows: minmax(0, 1fr) auto 0fr;
   }
   .thread-layout[data-layout="external"] {
     grid-template-rows: minmax(0, 1fr);

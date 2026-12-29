@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ThreadShell } from "@/components/thread/ThreadShell";
 import { PaneWorkbench } from "@/components/workbench/PaneWorkbench";
 import { MissionControlView } from "@/components/session/MissionControlView";
+import { useAppViewport } from "@/hooks/useAppViewport";
 import { buildSessionIntelligence, type OverviewScope } from "@/lib/session-intelligence";
 import type { ChatSummary, WorkspaceScopePayload } from "@/lib/types";
 import { StartupSkeleton } from "@/components/StartupSkeleton";
@@ -19,6 +20,7 @@ const intelligence = buildSessionIntelligence([session], {
 });
 
 export function NewChatSkeletonFixture() {
+  useAppViewport();
   const params = new URLSearchParams(location.search);
   const [workspaceScope, setWorkspaceScope] = useState<WorkspaceScopePayload>({ project_path: "/workspace", access_mode: "full" });
   const [overviewScope, setOverviewScope] = useState<OverviewScope>("all");
@@ -26,7 +28,7 @@ export function NewChatSkeletonFixture() {
   const overview = params.has("overview");
   const dark = params.has("dark");
   document.documentElement.classList.toggle("dark", dark);
-  return <div className="flex flex-col overflow-hidden bg-background" style={{ height: "100dvh" }}>
+  return <div className="flex h-full flex-col overflow-hidden bg-background">
     {params.has("loading") ? <StartupSkeleton surface={overview ? "overview" : "chat"} existingChat={existingChat} /> : <>
       <div aria-hidden="true" className="h-12 -mb-3 shrink-0" />
       <main className="thread-workspace relative flex min-w-0 flex-1 flex-col overflow-hidden">
